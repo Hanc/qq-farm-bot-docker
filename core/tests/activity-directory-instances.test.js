@@ -46,3 +46,27 @@ test('the farm directory resolves the sweet potato group to one gameplay and ret
     assert.equal(registered.endTime, endTime);
     assert.equal(registered.updatedAt, YISHU_UPDATED_AT_SEC);
 });
+
+test('farm directory always exposes the Chuanshu travel activity and binds it to one gameplay', () => {
+    const { buildDirectoryWindows, registerTravelDirectoryWindow, buildActivityDirectory } = require('../dist/services/activity-center');
+    const { TRAVEL_ACTIVITY_BEGIN_SEC, TRAVEL_ACTIVITY_END_SEC } = require('../dist/config/travel-activity-window');
+
+    // 服务端没下发：按本地窗口补一条，日期取配置常量。
+    const injected = registerTravelDirectoryWindow([]);
+    assert.equal(injected.length, 1);
+    assert.equal(injected[0].name, '川蜀纪行');
+    assert.equal(injected[0].beginTime, TRAVEL_ACTIVITY_BEGIN_SEC);
+    assert.equal(injected[0].endTime, TRAVEL_ACTIVITY_END_SEC);
+
+    // 服务端已经下发同 ID 条目：不重复注入。
+    const live = [{ id: '2026122501', name: '川蜀纪行', beginTime: TRAVEL_ACTIVITY_BEGIN_SEC, endTime: TRAVEL_ACTIVITY_END_SEC }];
+    assert.equal(registerTravelDirectoryWindow(live).length, 1);
+
+    // 目录里能解析出 chuanshu 玩法与 detailTarget，前端据此渲染活动页。
+    const directory = buildActivityDirectory(buildDirectoryWindows([]), null, null, null, null);
+    const travel = directory.find(entry => entry.gameplayKey === 'chuanshu');
+    assert.ok(travel, '目录里应包含川蜀纪行');
+    assert.equal(travel.detailTarget, 'chuanshu');
+    assert.equal(travel.name, '川蜀纪行');
+    assert.ok(travel.activityIds.includes('2026122501'));
+});

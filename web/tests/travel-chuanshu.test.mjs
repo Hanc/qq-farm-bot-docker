@@ -189,3 +189,11 @@ test('素材清单、本地文件与 sha256 逐一对应', () => {
   for (const item of manifest)
     assert.ok(assets.includes(`'${item.dir}'`), `assets.ts 缺少目录映射 ${item.dir}`)
 })
+test('活动目录把川蜀纪行映射成 chuanshu 玩法，而不是落到 stellar 兜底', () => {
+  const store = source('web/src/stores/activity-center.ts')
+  const chuanshuAt = store.indexOf('gameplayKey === \'chuanshu\' || normalizedDetailTarget === \'chuanshu\'')
+  const stellarAt = store.indexOf(': gameplayKey === \'stellar\' || normalizedDetailTarget')
+  assert.ok(chuanshuAt > 0, 'store 缺少 chuanshu 分支')
+  assert.ok(stellarAt > 0, 'store 缺少 stellar 兜底')
+  assert.ok(chuanshuAt < stellarAt, 'chuanshu 分支必须排在 stellar 兜底之前，否则活动页会被当成千星游记')
+})

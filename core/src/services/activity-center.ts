@@ -4,6 +4,7 @@ import type Long from 'long';
 import shareRewardInstances from '../activity-data/share-reward-instances.json';
 import pendingContent from '../activity-data/pending-content.json';
 import { isYishuWindowOpen, YISHU_END_MS, YISHU_START_MS, YISHU_UPDATED_AT_SEC } from '../config/yishuhuanfu-window';
+import { TRAVEL_ACTIVITY_BEGIN_SEC, TRAVEL_ACTIVITY_END_SEC } from '../config/travel-activity-window';
 
 const LongModule = require('long');
 const { sendMsgAsync, GatewayError } = require('../utils/network');
@@ -445,6 +446,31 @@ function registerYishuDirectoryWindow(windows: readonly any[]): any[] {
     ];
 }
 
+/**
+ * 川蜀纪行的活动窗口由服务端下发，但部分账号/场景拿不到（活动目录只覆盖已开放的活动组），
+ * 前端就看不到入口。这里按配置文件里的窗口补一条，和以薯换福同一套做法：
+ * 服务端已经下发同 ID 条目时不重复注入。
+ */
+function registerTravelDirectoryWindow(windows: readonly any[]): any[] {
+    const ids = new Set(['2026122500', '2026122501']);
+    const observed = windows.some(window => ids.has(String(window?.id)));
+    if (observed) return [...windows];
+    return [
+        ...windows,
+        {
+            id: '2026122501',
+            name: '川蜀纪行',
+            beginTime: TRAVEL_ACTIVITY_BEGIN_SEC,
+            endTime: TRAVEL_ACTIVITY_END_SEC,
+        },
+    ];
+}
+
+/** 活动目录统一入口：先把本地登记的限时活动补进服务端下发的窗口列表。 */
+function buildDirectoryWindows(windows: readonly any[]): any[] {
+    return registerTravelDirectoryWindow(registerYishuDirectoryWindow(windows));
+}
+
 async function buildActivityCenterSnapshot(shopOverride: any = null) {
     // 星座 type=21 是写操作，读取快照只能使用赛季发现信息和最近一次写操作回包。
     // Gateway calls are intentionally serial. The game connection can stop
@@ -494,7 +520,7 @@ async function buildActivityCenterSnapshot(shopOverride: any = null) {
     const activityWindows = settledValue(activityListResult) || [];
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(registerYishuDirectoryWindow(activityWindows), season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu),
+        activities: buildActivityDirectory(buildDirectoryWindows(activityWindows), season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu),
         season,
         constellation,
         shop,
@@ -569,7 +595,7 @@ async function getActivityDirectorySnapshot() {
     const activityWindows = await getActivityWindows();
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(registerYishuDirectoryWindow(activityWindows), null, null, null, null, null, null, null),
+        activities: buildActivityDirectory(buildDirectoryWindows(activityWindows), null, null, null, null, null, null, null),
     };
 }
 
@@ -618,6 +644,8 @@ module.exports = {
     reconcileCharityProgressState,
     buildActivityDirectory,
     registerYishuDirectoryWindow,
+    registerTravelDirectoryWindow,
+    buildDirectoryWindows,
     getActivityDirectorySnapshot,
     getRanchActivityDirectorySnapshot,
     getActivityCenterSnapshot,

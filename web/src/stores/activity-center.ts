@@ -920,26 +920,28 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
       gameplayKey: gameplayKey === 'yishuhuanfu' || normalizedDetailTarget === 'yishuhuanfu'
         ? 'yishuhuanfu' as const
         : gameplayKey === 'muge' || normalizedDetailTarget === 'muge'
-        ? 'muge' as const
-        : gameplayKey === 'milk' || normalizedDetailTarget === 'milk'
-          ? 'milk' as const
-          : gameplayKey === 'wish' || normalizedDetailTarget === 'wish'
-            ? 'wish' as const
-            : gameplayKey === 'happy' || normalizedDetailTarget === 'happy'
-              ? 'happy' as const
-              : gameplayKey === 'pet' || normalizedDetailTarget === 'pet'
-                ? 'pet' as const
-                : gameplayKey === 'weather' || normalizedDetailTarget === 'weather'
-                  ? 'weather' as const
-                  : gameplayKey === 'charity' || normalizedDetailTarget === 'charity'
-                    ? 'charity' as const
-                    : gameplayKey === 'qingmei' || normalizedDetailTarget === 'qingmei'
-                      ? 'qingmei' as const
-                      : gameplayKey === 'qixi' || normalizedDetailTarget === 'qixi'
-                        ? 'qixi' as const
-                        : gameplayKey === 'stellar' || normalizedDetailTarget
-                          ? 'stellar' as const
-                          : null,
+          ? 'muge' as const
+          : gameplayKey === 'milk' || normalizedDetailTarget === 'milk'
+            ? 'milk' as const
+            : gameplayKey === 'wish' || normalizedDetailTarget === 'wish'
+              ? 'wish' as const
+              : gameplayKey === 'happy' || normalizedDetailTarget === 'happy'
+                ? 'happy' as const
+                : gameplayKey === 'pet' || normalizedDetailTarget === 'pet'
+                  ? 'pet' as const
+                  : gameplayKey === 'weather' || normalizedDetailTarget === 'weather'
+                    ? 'weather' as const
+                    : gameplayKey === 'charity' || normalizedDetailTarget === 'charity'
+                      ? 'charity' as const
+                      : gameplayKey === 'qingmei' || normalizedDetailTarget === 'qingmei'
+                        ? 'qingmei' as const
+                        : gameplayKey === 'qixi' || normalizedDetailTarget === 'qixi'
+                          ? 'qixi' as const
+                          : gameplayKey === 'chuanshu' || normalizedDetailTarget === 'chuanshu'
+                            ? 'chuanshu' as const
+                            : gameplayKey === 'stellar' || normalizedDetailTarget
+                              ? 'stellar' as const
+                              : null,
       gameplayTargets: gameplayTargets.length > 0 ? gameplayTargets : normalizedDetailTarget ? [normalizedDetailTarget] : [],
       detailTarget: normalizedDetailTarget,
     }
