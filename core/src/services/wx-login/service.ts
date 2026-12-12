@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getNativeWxLoginCode } from './native-protocol';
+import { wsPing } from './ws';
 
 const QR_CONNECT_URL = 'https://open.weixin.qq.com/connect/qrconnect';
 const QR_IMAGE_BASE = 'https://open.weixin.qq.com/connect/qrcode/';
@@ -8,6 +9,13 @@ const CALLBACK_URL = 'https://yybadaccess.3g.qq.com/pc_yyb/pcyyb_oauth';
 const LOGIN_BUFFER_URL = 'https://yybadaccess.3g.qq.com/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth';
 const USER_INFO_URL = 'https://yybadaccess.3g.qq.com/pc_yyb/pcyyb_get_user_info';
 const OAUTH_APP_ID = 'wxd44977328b36e647';
+/** 桌面客户端 WebSocket 激活端点：扫码前必须先注册 guid，否则 OAuth 回调 403 / -107。
+ *  wss 主机是 yybadaccessuse（多一个 use），与 HTTP 的 yybadaccess 不是同一个主机。 */
+const SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe';
+/** 官方桌面客户端身份与回调页来源，OAuth 网关同时校验这两项。 */
+const CLIENT_USER_AGENT = 'YYBAppClient/5.10.8200.6949';
+const WEIXIN_REFERER = 'https://open.weixin.qq.com/';
+const GUID_REGISTER_TIMEOUT_MS = 12_000;
 const USER_AGENT = 'Mozilla/5.0';
 const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
 
@@ -16,6 +24,8 @@ export type ScanStatus = 'waiting' | 'scanned' | 'authorized' | 'cancelled' | 'e
 export interface WxLoginSession {
     cookies: Map<string, string>;
     uuid: string;
+    /** 扫码会话 guid：既是 OAuth state，也是回调时网关校验的 Ual-Access-Guid。 */
+    guid?: string;
     oauthCode?: string;
     openid?: string;
     nickname?: string;
@@ -40,7 +50,10 @@ function storeCookies(cookies: Map<string, string>, headers: Headers): void {
     for (const value of values) {
         const pair = value.split(';', 1)[0].trim();
         const separator = pair.indexOf('=');
-        if (separator > 0) cookies.set(pair.slice(0, separator), pair.slice(separator + 1));
+        if (separator <= 0) continue;
+        // 回调偶发下发带双引号的 cookie 值（guid="..."），不剥引号会让后续请求头失效。
+        const rawValue = pair.slice(separator + 1).trim().replace(/^"([\s\S]*)"$/, '$1');
+        cookies.set(pair.slice(0, separator), rawValue);
     }
 }
 
@@ -53,7 +66,7 @@ async function request(url: string, cookies: Map<string, string>, init: RequestI
         let body = init.body;
         for (let redirects = 0; redirects <= 5; redirects++) {
             const headers = new Headers(init.headers);
-            headers.set('User-Agent', USER_AGENT);
+            if (!headers.has('User-Agent')) headers.set('User-Agent', USER_AGENT);
             if (cookies.size) headers.set('Cookie', cookieHeader(cookies));
             const response = await fetch(currentUrl, { ...init, method, body, headers, redirect: 'manual', signal: controller.signal });
             storeCookies(cookies, response.headers);
@@ -78,6 +91,32 @@ function requiredCookie(cookies: Map<string, string>, name: string): string {
     if (!value) throw new Error(`WeChat OAuth callback did not provide ${name}`);
     return value;
 }
+
+/** 32 位小写十六进制 guid，与桌面客户端形态一致。 */
+export function newClientGuid(): string {
+    return crypto.randomBytes(16).toString('hex');
+}
+
+/**
+ * 经 subscribe 网关注册 guid：TLS WebSocket 发 PING（负载 {"guid":"<guid>","type":2}），
+ * 收到 PONG 才算激活。未注册的 guid 在 OAuth 回调会被网关直接拒绝（403 / -107）。
+ */
+export async function registerClientGuid(guid: string, timeoutMs = GUID_REGISTER_TIMEOUT_MS): Promise<void> {
+    try {
+        await wsPing(SUBSCRIBE_URL, JSON.stringify({ guid, type: 2 }), timeoutMs);
+    } catch (error: any) {
+        const detail = String(error?.message || error);
+        if (/timed out|timeout/i.test(detail)) {
+            throw new Error('微信客户端 GUID 注册未收到 pong，请检查网络后重试（wss://yybadaccessuse.3g.qq.com 不可达或被拦截）');
+        }
+        throw new Error(`微信客户端 GUID 注册失败：${detail.slice(0, 120)}`);
+    }
+}
+
+/** 可注入的 guid 注册入口：运行时走真实 WebSocket，测试里替换成桩。 */
+export const guidRegistrar: { current: (guid: string, timeoutMs?: number) => Promise<void> } = {
+    current: (guid, timeoutMs) => registerClientGuid(guid, timeoutMs),
+};
 
 /**
  * Keep the OAuth callback parser as a fallback. The authoritative profile is
@@ -136,6 +175,7 @@ async function fetchUserInfo(
     cookies: Map<string, string>,
     openid: string,
     accessToken: string,
+    guid = 'web',
 ): Promise<unknown> {
     const timestamp = String(Date.now());
     const nonce = String(crypto.randomInt(0, 10000));
@@ -147,7 +187,7 @@ async function fetchUserInfo(
             'Ual-Access-Login-Type': '2',
             'Ual-Access-Openid': openid,
             'Ual-Access-Businessid': 'pc_yyb',
-            'Ual-Access-Guid': 'web',
+            'Ual-Access-Guid': guid,
             'Ual-Access-Nonce': nonce,
             'Ual-Access-Requestid': requestId,
             'Ual-Access-Signature': signature,
@@ -163,12 +203,15 @@ async function fetchUserInfo(
 export class WxLoginService {
     async createQrSession(): Promise<{ session: WxLoginSession; qr: Buffer }> {
         const cookies = new Map<string, string>();
+        // 先激活 guid 再出码：OAuth state 就是 guid，回调时网关还会核对 Cookie 与 Ual-Access-Guid 三者一致。
+        const guid = newClientGuid();
+        await guidRegistrar.current(guid);
         const params = new URLSearchParams({
             appid: OAUTH_APP_ID,
             redirect_uri: `${CALLBACK_URL}?login_type=WX`,
             response_type: 'code',
             scope: 'snsapi_login,snsapi_runtime_pcsdk',
-            state: 'web',
+            state: guid,
             fast_login: '1',
             self_redirect: 'true',
         });
@@ -178,7 +221,7 @@ export class WxLoginService {
         if (!uuid) throw new Error('Unable to parse the WeChat QR session');
         const qr = await request(`${QR_IMAGE_BASE}${encodeURIComponent(uuid)}`, cookies);
         if (qr.status < 200 || qr.status >= 300) throw new Error(`Unable to download WeChat QR image (HTTP ${qr.status})`);
-        return { session: { cookies, uuid }, qr: qr.body };
+        return { session: { cookies, uuid, guid }, qr: qr.body };
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
@@ -203,8 +246,18 @@ export class WxLoginService {
 
     async confirm(session: WxLoginSession): Promise<{ openid: string; loginBuffer: string }> {
         if (!session.oauthCode) throw new Error('Waiting for scan authorization');
-        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: 'web' });
-        const callback = await request(`${CALLBACK_URL}?${params}`, session.cookies);
+        // 回调三件套必须一致：URL 的 state、Cookie 的 guid、请求头的 Ual-Access-Guid。
+        const guid = session.guid || 'web';
+        if (session.guid) session.cookies.set('guid', session.guid);
+        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: guid });
+        const callback = await request(`${CALLBACK_URL}?${params}`, session.cookies, session.guid
+            ? { headers: { 'User-Agent': CLIENT_USER_AGENT, 'Referer': WEIXIN_REFERER, 'Ual-Access-Guid': guid } }
+            : {});
+        if (callback.status === 403) {
+            throw new Error(session.guid
+                ? 'WeChat authorization callback failed (HTTP 403)：guid 会话未通过网关校验，请重新扫码（会话激活超时或已被风控）'
+                : 'WeChat authorization callback failed (HTTP 403)');
+        }
         if (callback.status < 200 || callback.status >= 400) throw new Error(`WeChat authorization callback failed (HTTP ${callback.status})`);
         const nickname = extractNickname(callback.body);
         const openid = requiredCookie(session.cookies, 'openid');
@@ -223,7 +276,7 @@ export class WxLoginService {
         if (typeof loginBuffer !== 'string' || !loginBuffer) throw new Error('WeChat login buffer response is invalid');
         let userInfoNickname: string | undefined;
         try {
-            const userInfo = await fetchUserInfo(session.cookies, openid, accessToken);
+            const userInfo = await fetchUserInfo(session.cookies, openid, accessToken, session.guid || 'web');
             userInfoNickname = extractUserInfoNickname(userInfo);
         } catch {
             // The Go implementation treats profile lookup as best effort.
@@ -242,6 +295,7 @@ export class WxLoginService {
 
     destroy(session: WxLoginSession): void {
         session.cookies.clear();
+        session.guid = undefined;
         session.oauthCode = undefined;
         session.openid = undefined;
         session.nickname = undefined;

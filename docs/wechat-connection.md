@@ -1,5 +1,21 @@
 # 微信连接适配与掉线诊断
 
+## 2026-12-13 扫码 403/-107：guid 会话激活
+
+微信扫码弹窗报 `WeChat authorization callback failed (HTTP 403)` 时，原因通常不是 code 失效，
+而是应用宝 OAuth 网关要求扫码前先激活 32 位客户端 guid：未注册的 guid 在回调分支统一返回
+403 / -107，换 UA、加 Referer、补参数都无效。
+
+- 出码前向 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 发一帧 PING（负载
+  `{"guid":"<guid>","type":2}`），收到 PONG 才算激活，见 `core/src/services/wx-login/ws.ts`。
+- OAuth 的 `state` 用该 guid；回调请求头带桌面客户端 UA `YYBAppClient/5.10.8200.6949`、
+  `Referer: https://open.weixin.qq.com/` 与 `Ual-Access-Guid`，会话 Cookie 同时写入 `guid`。
+- 回调下发的双引号 Cookie 值（`guid="..."`）会先去掉引号再用。
+- 报错文案区分「GUID 注册未收到 pong」与「guid 会话未通过网关校验」，便于区分网络问题与风控。
+
+回归见 `core/tests/wx-login.test.js`：state/guid 一致性、回调头、引号 Cookie 与帧编码；
+真机端到端仍需人工扫码验收。
+
 ## 2026-11-02 双端分别更新
 
 QQ 抓包确认 `1.16.1.6_20261028`、TSDK `v3.9.0.1793452320`。微信启动后下载第 78 版官方包，配置资源明确为 `version=1.16.1.6`、`proto=20261028`，微信 WeChatAppEx 小程序界面也显示 `1.16.1.6`；微信默认版本单独更新为 `1.16.1.6_20261028`。
