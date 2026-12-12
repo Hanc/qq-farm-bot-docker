@@ -25,6 +25,7 @@ Windows 上也可以直接双击仓库根目录的 `redeploy.bat`。
 | （无） | 全流程：本机 `git pull` → 服务器拉码 → 构建 → 重启 → 验证 |
 | `--no-pull` | 本机不拉代码，只部署服务器 |
 | `--skip-build` | 服务器不重建镜像，只重启容器 + 验证（改配置时用，约 20 秒） |
+| `--app-only` | **只重建业务容器 `qq-farm-bot`，`session-host` 保持运行**：账号不掉线、不用重新扫码（改业务代码 / 上新活动时用） |
 | `--verify-only` | 只做健康检查和端到端验证（约 20 秒） |
 | `--attach` | 不启动新任务，只接着看上次的部署进度 |
 
@@ -37,8 +38,25 @@ Windows 上也可以直接双击仓库根目录的 `redeploy.bat`。
 3. `git fetch --depth 1` + `reset --hard origin/<branch>`
 4. 幂等补回被 `reset` 冲掉的 `.env` 构建参数（`NPM_REGISTRY` / `NODE_IMAGE` / `PNPM_VERSION`）
 5. `docker compose build`（边跑边汇报 layer 进度，不再"看起来卡死"）
-6. `docker compose up -d --force-recreate`（限时 600 秒 + 3 次重试 + `docker start` 兜底）
+6. `docker compose up -d --force-recreate`（限时 600 秒 + 3 次重试 + `docker start` 兜底）；
+   带 `--app-only` 时改成 `docker compose up -d --no-deps --force-recreate qq-farm-bot`，并核对 `session-host` 容器 ID 前后一致
 7. `nginx -s reload`（清旧容器 IP 缓存）+ 4 项校验：首页 / `api/game-version` / socket.io 握手 / WebSocket 101
+
+## 为什么 `--app-only` 不会掉线
+
+这个项目是双容器：
+
+```
+session-host  游戏 WebSocket / TSDK / 心跳（每个账号一个 Worker 线程）
+qq-farm-bot   业务进程：自动任务、活动、管理面板，通过 Unix socket 调 session-host
+```
+
+账号连接**不在**业务进程里。业务进程断开时，session-host 只是把会话标记成 `DETACHED`
+继续保活；新业务进程启动后会 `listHostedSessions` + `attachSession` 接回原会话，不需要重新登录。
+
+`docker compose up -d` 在镜像更新后会重建**两个**容器，所以默认部署会掉线。
+用 `--app-only` 只重建 `qq-farm-bot`，并把「session-host 容器 ID 前后一致」作为验收项；
+如果哪天改了会话 IPC 协议（`SESSION_IPC_VERSION` 变了），业务进程握手会明确报不兼容，这时才需要整机重启一次。
 
 ## 为什么断线也能跑完
 

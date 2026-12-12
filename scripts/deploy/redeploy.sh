@@ -4,6 +4,7 @@
 # 用法:
 #   bash redeploy.sh               # 拉上游最新 + 构建 + 重启 + 验证
 #   bash redeploy.sh --skip-build  # 不构建镜像，只重启容器 + 验证
+#   bash redeploy.sh --app-only    # 只重建业务容器，session-host 不动（账号不掉线）
 #   bash redeploy.sh --verify-only # 只做健康验证
 #
 # 可选环境变量: APP_DIR / BRANCH / BACKUP_DIR / LOG
@@ -16,13 +17,16 @@ BRANCH="${BRANCH:-master}"
 LOG="${LOG:-/tmp/redeploy-current.log}"
 SKIP_BUILD=0
 VERIFY_ONLY=0
+APP_ONLY=0
+HOST_CID_BEFORE=""
 TS="$(date +%Y%m%d-%H%M%S)"
 
 for arg in "$@"; do
   case "$arg" in
     --skip-build) SKIP_BUILD=1 ;;
+    --app-only) APP_ONLY=1 ;;
     --verify-only) VERIFY_ONLY=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "未知参数: $arg"; exit 2 ;;
   esac
 done
@@ -116,14 +120,22 @@ if [ "$VERIFY_ONLY" -eq 0 ]; then
   fi
 
   step "5/7 重启容器"
+  # 记录 session-host 容器 ID：--app-only 模式下重启前后必须一致（游戏连接在它里面）。
+  HOST_CID_BEFORE=$(docker compose ps -q session-host 2>/dev/null || true)
   # compose up 在内存紧张的机器上偶发长时间无响应甚至被信号打断，
   # 这里限时+重试，最后兜底 docker start，保证容器一定起来。
   # 本次构建过镜像就强制重建容器，避免 compose 认为 tag 未变而继续跑旧镜像。
   UP_ARGS="-d"
   [ "$SKIP_BUILD" -eq 0 ] && UP_ARGS="-d --force-recreate"
+  UP_TARGET=""
+  if [ "$APP_ONLY" -eq 1 ]; then
+    # 只换业务容器：--no-deps 保证不连带重建 session-host（游戏连接与心跳在它里面）。
+    UP_ARGS="$UP_ARGS --no-deps"
+    UP_TARGET="qq-farm-bot"
+  fi
   UP_OK=0
   for attempt in 1 2 3; do
-    if timeout 600 docker compose up $UP_ARGS 2>&1 | tail -5; then
+    if timeout 600 docker compose up $UP_ARGS $UP_TARGET 2>&1 | tail -5; then
       UP_OK=1
       break
     fi
@@ -156,6 +168,15 @@ sleep 2
 
 D="farm.yisuu.com.cn"
 FAIL=0
+if [ "$APP_ONLY" -eq 1 ]; then
+  HOST_CID_AFTER=$(docker compose ps -q session-host 2>/dev/null || true)
+  if [ -n "${HOST_CID_BEFORE:-}" ] && [ "${HOST_CID_BEFORE:-}" = "$HOST_CID_AFTER" ]; then
+    ok "session-host 未重建（游戏连接与心跳保持）"
+  else
+    err "session-host 容器发生变化（账号可能已掉线，请检查是否误用了全量重启）"
+    FAIL=1
+  fi
+fi
 chk() { # name expected_code [curl args...]
   local name="$1" want="$2"; shift 2
   local code
@@ -185,6 +206,10 @@ fi
 COST=$(( $(date +%s) - START_TS ))
 printf '\n%s完成，耗时 %d 分 %d 秒%s\n' "$BLD" $((COST/60)) $((COST%60)) "$RST"
 echo "日志: $LOG"
-echo "提示: 容器重启后账号不会自动启动，需到面板手动点「启动」。"
+if [ "$APP_ONLY" -eq 1 ]; then
+  echo "提示: 本次只重启业务容器，账号连接由 session-host 保持；业务进程就绪后会自动接回。若面板仍显示离线再点「启动」。"
+else
+  echo "提示: 全量重启会重建 session-host，账号连接已断开，需到面板手动点「启动」。"
+fi
 echo "__REDEPLOY_DONE__ rc=$FAIL"
 [ "$FAIL" -eq 0 ] && exit 0 || exit 1

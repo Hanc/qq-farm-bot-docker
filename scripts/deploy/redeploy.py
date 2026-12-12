@@ -8,6 +8,7 @@
     python scripts/deploy/redeploy.py                  # 全流程
     python scripts/deploy/redeploy.py --no-pull        # 本机不拉代码
     python scripts/deploy/redeploy.py --skip-build     # 服务器不重建镜像，只重启
+    python scripts/deploy/redeploy.py --app-only       # 只重建业务容器，账号不掉线
     python scripts/deploy/redeploy.py --verify-only    # 只做健康验证
     python scripts/deploy/redeploy.py --attach         # 不启动新任务，只接着看当前日志
 
@@ -328,7 +329,7 @@ def main() -> int:
             sftp.close()
             ok(f"{LOCAL_SCRIPT.name} -> {REMOTE_SCRIPT}")
 
-            extra = [a for a in ("--skip-build", "--verify-only") if a in args]
+            extra = [a for a in ("--skip-build", "--verify-only", "--app-only") if a in args]
             start_remote(client, app_dir, branch, extra)
 
         rc = follow(client)
@@ -338,7 +339,10 @@ def main() -> int:
     print()
     if rc == 0:
         print(f"{C_BLD}{C_GRN}部署成功{C_RST}")
-        print("提示：容器重启后账号需到面板手动点「启动」。")
+        if "--app-only" in args:
+            print("提示：本次只重建业务容器，账号连接由 session-host 保持，不用重新扫码。")
+        else:
+            print("提示：全量重启会重建 session-host，账号需到面板手动点「启动」。")
     else:
         print(f"{C_BLD}{C_RED}部署未通过（rc={rc}），服务器日志 {REMOTE_LOG}{C_RST}")
     return rc

@@ -12,6 +12,7 @@
 ## 部署
 
 一键重部署见 [scripts/deploy/README.md](scripts/deploy/README.md)（Windows 下双击 `redeploy.bat`）。
+只改业务代码或上新活动时用 `python scripts/deploy/redeploy.py --app-only`：只重建 `qq-farm-bot`，`session-host` 保持运行，账号不掉线、不用重新扫码。
 服务器端凭据放在 `scripts/deploy/.deploy.env`，**不入库**。
 
 ```bash
