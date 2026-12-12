@@ -451,6 +451,20 @@ function createDataProvider(options: DataProviderOptions) {
             broadcastConfigToWorkers(accountId);
         },
 
+        // 活动数据热更新：清主进程缓存，并逐个业务 worker 重建索引。
+        reloadActivityData: async () => {
+            const store = require('../config/activity-data-store');
+            store.reloadActivityData();
+            const results: any[] = [];
+            for (const accountId of Object.keys(workers)) {
+                try {
+                    results.push({ accountId, ok: true, data: await callWorkerApi(accountId, 'reloadActivityData') });
+                } catch (error: any) {
+                    results.push({ accountId, ok: false, error: error?.message || String(error) });
+                }
+            }
+            return results;
+        },
         broadcastGameConfigReload: () => {
             if (typeof broadcastGameConfigReloadOpt === 'function') broadcastGameConfigReloadOpt();
         },

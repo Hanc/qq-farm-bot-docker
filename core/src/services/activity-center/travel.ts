@@ -1,6 +1,9 @@
-import catalog from '../../activity-data/travel-2026122501.json';
-
 export {};
+
+const { getActivityData, getActivityDataVersion } = require('../../config/activity-data-store');
+
+/** 活动数据文件名：可在 data/activity-data/ 下用同名文件覆盖，改完调 reload 即生效。 */
+const CATALOG_NAME = 'travel-2026122501';
 
 /**
  * 川蜀纪行 · 宠物旅行（活动 2026122501 / 组 2026122500，type 23）。
@@ -65,30 +68,57 @@ const FRIEND_STATE = {
 /** 出发后 60 分钟内可邀请同游：配置 TravelBase.invite_minutes=60，界面从 59:48 开始倒数。 */
 const INVITE_WINDOW_SEC = 3600;
 
-const cardById: Map<string, any> = new Map((catalog.cards || []).map((card: any) => [String(card.id), card]));
-const foodById: Map<string, any> = new Map((catalog.foods || []).map((food: any) => [String(food.food_id), food]));
-const toyById: Map<string, any> = new Map((catalog.toys || []).map((toy: any) => [String(toy.toy_id), toy]));
-const dogById: Map<string, any> = new Map((catalog.dogs || []).map((dog: any) => [String(dog.dog_id), dog]));
-const skillById: Map<string, any> = new Map((catalog.skills || []).map((skill: any) => [String(skill.skill_id), skill]));
-const levelRows: any[] = (catalog.levels || []).slice().sort((a: any, b: any) => Number(a.level) - Number(b.level));
+/**
+ * 活动配置的派生索引。数据文件变化（mtime/reload）后由 syncCatalog() 重建，
+ * 因此改 JSON 不需要重新构建镜像，也不需要重启业务进程。
+ */
+let catalog: any = getActivityData(CATALOG_NAME);
+let catalogVersion = getActivityDataVersion(CATALOG_NAME);
+let cardById = new Map<string, any>();
+let foodById = new Map<string, any>();
+let toyById = new Map<string, any>();
+let dogById = new Map<string, any>();
+let skillById = new Map<string, any>();
+let levelRows: any[] = [];
 /** 解锁一张明信片要的碎片数集合：界面上显示「每张 10~60 个」用 */
-const fragmentCosts: number[] = (catalog.cards || [])
-    .map((card: any) => Number(card.cost) || 0)
-    .filter((cost: number) => cost > 0);
-
+let fragmentCosts: number[] = [];
 /** 卡片归属城市：同一张卡可能被多个城市共用，这里只取第一个，用于展示。 */
-const cardCityName: Map<string, string> = new Map();
-for (const city of catalog.cities || []) {
-    for (const cardId of city.card_list || []) {
-        const key = String(cardId);
-        if (!cardCityName.has(key)) cardCityName.set(key, String(city.name || ''));
+let cardCityName = new Map<string, string>();
+let uniqueCardIds: string[] = [];
+
+function buildIndexes(): void {
+    cardById = new Map((catalog.cards || []).map((card: any) => [String(card.id), card]));
+    foodById = new Map((catalog.foods || []).map((food: any) => [String(food.food_id), food]));
+    toyById = new Map((catalog.toys || []).map((toy: any) => [String(toy.toy_id), toy]));
+    dogById = new Map((catalog.dogs || []).map((dog: any) => [String(dog.dog_id), dog]));
+    skillById = new Map((catalog.skills || []).map((skill: any) => [String(skill.skill_id), skill]));
+    levelRows = (catalog.levels || []).slice().sort((a: any, b: any) => Number(a.level) - Number(b.level));
+    fragmentCosts = (catalog.cards || [])
+        .map((card: any) => Number(card.cost) || 0)
+        .filter((cost: number) => cost > 0);
+    cardCityName = new Map();
+    for (const city of catalog.cities || []) {
+        for (const cardId of city.card_list || []) {
+            const key = String(cardId);
+            if (!cardCityName.has(key)) cardCityName.set(key, String(city.name || ''));
+        }
     }
+    const allCardIds: string[] = [];
+    for (const city of catalog.cities || []) {
+        for (const cardId of city.card_list || []) allCardIds.push(String(cardId));
+    }
+    uniqueCardIds = [...new Set(allCardIds)];
 }
-const allCardIds: string[] = [];
-for (const city of catalog.cities || []) {
-    for (const cardId of city.card_list || []) allCardIds.push(String(cardId));
+buildIndexes();
+
+/** 数据版本变了就重建索引（每次对外调用前检查，stat 开销可忽略）。 */
+function syncCatalog(): void {
+    const version = getActivityDataVersion(CATALOG_NAME);
+    if (version === catalogVersion) return;
+    catalog = getActivityData(CATALOG_NAME);
+    catalogVersion = version;
+    buildIndexes();
 }
-const uniqueCardIds: string[] = [...new Set(allCardIds)];
 
 function createTravelService(deps: any) {
     const {
@@ -1235,7 +1265,7 @@ function createTravelService(deps: any) {
 
     // 对外签名统一成 (accountId, input)：accountId 由路由层带进来，连接上下文
     // 已经在 sendMsgAsync 内部持有，这里只做参数摆位。
-    return {
+    const service = {
         getTravelActivity: () => getTravelActivity(),
         placeTravelItem: (_accountId: any, input: any) => placeItem(input),
         sendTravelInvite: (_accountId: any, uid: any) => sendInvite(uid),
@@ -1258,6 +1288,13 @@ function createTravelService(deps: any) {
         getTravelPass: () => getTravelPass(),
         claimTravelPass: (_accountId: any) => claimTravelPass(),
     };
+
+    // 每次对外调用前同步一次活动数据版本，数据热更新后无需重启即可生效。
+    const expose = (fn: (...args: any[]) => any) => (...args: any[]) => {
+        syncCatalog();
+        return fn(...args);
+    };
+    return Object.fromEntries(Object.entries(service).map(([key, fn]) => [key, expose(fn as any)]));
 }
 
-module.exports = { createTravelService, ACTIVITY_ID, ACTIVITY_GROUP_ID };
+module.exports = { createTravelService, ACTIVITY_ID, ACTIVITY_GROUP_ID, CATALOG_NAME };

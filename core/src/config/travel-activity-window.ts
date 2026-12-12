@@ -8,9 +8,20 @@ export {};
 export const TRAVEL_ACTIVITY_BEGIN_SEC = 1796954400;
 export const TRAVEL_ACTIVITY_END_SEC = 1799510399;
 
+const { getActivityWindow } = require('./activity-data-store');
+
+/** 当前生效的旅行窗口：优先读活动数据（directory-windows.json），缺失时回落到常量。 */
+export function getTravelWindow(): { beginSec: number, endSec: number } {
+    const configured = getActivityWindow(['2026122500', '2026122501']);
+    return configured
+        ? { beginSec: configured.beginSec, endSec: configured.endSec }
+        : { beginSec: TRAVEL_ACTIVITY_BEGIN_SEC, endSec: TRAVEL_ACTIVITY_END_SEC };
+}
+
 /** 当前是否处于活动有效期内。 */
 export function isTravelActivityActive(nowSec = Date.now() / 1000): boolean {
-    return nowSec >= TRAVEL_ACTIVITY_BEGIN_SEC && nowSec <= TRAVEL_ACTIVITY_END_SEC;
+    const window = getTravelWindow();
+    return nowSec >= window.beginSec && nowSec <= window.endSec;
 }
 
 const TRAVEL_AUTOMATION_SWITCHES = [

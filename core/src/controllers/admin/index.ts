@@ -19,6 +19,7 @@ const { mountAccountRoutes } = require('./account-routes');
 const { mountFarmRoutes } = require('./farm-routes');
 const { mountFriendRoutes } = require('./friend-routes');
 const { mountActivityCenterRoutes } = require('./activity-center-routes');
+const { mountActivityDataRoutes } = require('./activity-data-routes');
 const { mountCommerceRoutes } = require('./commerce-routes');
 const { mountSystemUpdateRoutes } = require('./system-update-routes');
 const { readWebBuildInfo } = require('./web-version');
@@ -138,6 +139,7 @@ function startAdminServer(dataProvider: any): void {
     mountFriendRoutes(app, ctx);
     mountAccountRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);
+    mountActivityDataRoutes(app, ctx);
     mountCommerceRoutes(app, ctx);
     mountSystemUpdateRoutes(app, ctx);
 

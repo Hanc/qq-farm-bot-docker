@@ -4,7 +4,7 @@ import type Long from 'long';
 import shareRewardInstances from '../activity-data/share-reward-instances.json';
 import pendingContent from '../activity-data/pending-content.json';
 import { isYishuWindowOpen, YISHU_END_MS, YISHU_START_MS, YISHU_UPDATED_AT_SEC } from '../config/yishuhuanfu-window';
-import { TRAVEL_ACTIVITY_BEGIN_SEC, TRAVEL_ACTIVITY_END_SEC } from '../config/travel-activity-window';
+import { getDirectoryWindows } from '../config/activity-data-store';
 
 const LongModule = require('long');
 const { sendMsgAsync, GatewayError } = require('../utils/network');
@@ -447,23 +447,25 @@ function registerYishuDirectoryWindow(windows: readonly any[]): any[] {
 }
 
 /**
- * 川蜀纪行的活动窗口由服务端下发，但部分账号/场景拿不到（活动目录只覆盖已开放的活动组），
- * 前端就看不到入口。这里按配置文件里的窗口补一条，和以薯换福同一套做法：
- * 服务端已经下发同 ID 条目时不重复注入。
+ * 把 `activity-data/directory-windows.json` 登记的活动窗口补进服务端下发的目录。
+ * 服务端已经下发同一组 ID 时不重复注入；窗口数值来自运行时数据，改文件即生效。
  */
+function registerConfiguredDirectoryWindows(windows: readonly any[]): any[] {
+    const present = new Set(windows.map(window => String(window?.id ?? '').trim()).filter(Boolean));
+    const additions = getDirectoryWindows()
+        .filter(entry => !entry.groupIds.some(id => present.has(id)))
+        .map(entry => ({
+            id: entry.id,
+            name: entry.name,
+            beginTime: entry.beginSec,
+            endTime: entry.endSec,
+        }));
+    return additions.length > 0 ? [...windows, ...additions] : [...windows];
+}
+
+/** 兼容旧调用名：旅行活动已并入通用登记表。 */
 function registerTravelDirectoryWindow(windows: readonly any[]): any[] {
-    const ids = new Set(['2026122500', '2026122501']);
-    const observed = windows.some(window => ids.has(String(window?.id)));
-    if (observed) return [...windows];
-    return [
-        ...windows,
-        {
-            id: '2026122501',
-            name: '川蜀纪行',
-            beginTime: TRAVEL_ACTIVITY_BEGIN_SEC,
-            endTime: TRAVEL_ACTIVITY_END_SEC,
-        },
-    ];
+    return registerConfiguredDirectoryWindows(windows);
 }
 
 /** 活动目录统一入口：先把本地登记的限时活动补进服务端下发的窗口列表。 */
@@ -645,6 +647,7 @@ module.exports = {
     buildActivityDirectory,
     registerYishuDirectoryWindow,
     registerTravelDirectoryWindow,
+    registerConfiguredDirectoryWindows,
     buildDirectoryWindows,
     getActivityDirectorySnapshot,
     getRanchActivityDirectorySnapshot,
