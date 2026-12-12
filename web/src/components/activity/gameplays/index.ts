@@ -19,6 +19,8 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   qingmei: qingMeiGameplay,
   charity: charityGameplay,
   weather: weatherGameplay,
+  // 川蜀纪行：页签由 ChuanShuActivityPanel / PetTravelPanel 自己管，这里只做活动目录入口。
+  chuanshu: { key: 'chuanshu', defaultTab: 'chuanshu', tabs: ['chuanshu'] },
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
@@ -36,6 +38,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qixi'
   if (activity.detailTarget === 'qingmei')
     return 'qingmei'
+  if (activity.detailTarget === 'chuanshu')
+    return 'chuanshu'
   if (activity.detailTarget)
     return 'stellar'
 
@@ -52,6 +56,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'charity'
 
   const name = activity.name.trim()
+  if (activity.activityIds.some(id => ['2026122500', '2026122501'].includes(id)) || name.includes('川蜀'))
+    return 'chuanshu'
   if (name.includes('雨落成诗'))
     return 'weather'
   if (name.includes('鹊桥寄情'))

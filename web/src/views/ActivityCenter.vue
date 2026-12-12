@@ -6,6 +6,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { resolveActivityGameplay } from '@/components/activity/gameplays'
+import ChuanShuActivityPanel from '@/components/activity/ChuanShuActivityPanel.vue'
 import ShareRewardActivity from '@/components/activity/ShareRewardActivity.vue'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
 import { useAccountStore } from '@/stores/account'
@@ -68,7 +69,7 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
 
   selectedActivity.value = gameplay.module.key
   selectedInstanceId.value = activity.instanceId || activity.activityIds.find(id => ['2026092501', '2026110104'].includes(id)) || ''
-  if (['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu'].includes(gameplay.module.key))
+  if (['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'chuanshu'].includes(gameplay.module.key))
     return
   const detailsLoaded = await activityStore.loadDetails(accountId(), gameplay.module.key)
   if (gameplay.module.key === 'qixi' && currentAccountId.value) {
@@ -172,6 +173,7 @@ onUnmounted(() => {
     @back="goBack"
   />
   <PetDiaryPage v-else-if="selectedActivity === 'pet'" @back="goBack" />
+  <ChuanShuActivityPanel v-else-if="selectedActivity === 'chuanshu'" @back="goBack" />
 </template>
 
 <style>

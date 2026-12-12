@@ -21,6 +21,7 @@ const { createQixiActivityService } = require('./activity-center/qixi');
 const { createQingMeiActivityService } = require('./activity-center/qingmei');
 const { createPetDiaryService } = require('./activity-center/pet-diary');
 const { createYishuHuanfuActivityService } = require('./activity-center/yishuhuanfu');
+const { createTravelService } = require('./activity-center/travel');
 const {
     createEmptyCharityRedFlowerState,
     loadCharityRedFlowerState,
@@ -592,6 +593,11 @@ const yishuHuanfuService = createYishuHuanfuActivityService({
     serializeMutation, getActivityCenterSnapshot, getUserState: getNetworkUserState,
 });
 
+const travelService = createTravelService({
+    types, sendMsgAsync, getBag, getBagItems, getServerTimeSec,
+    int64String, int64Number, itemDto, businessError, serializeMutation,
+});
+
 // 函数声明提升，供 buildActivityCenterSnapshot 在服务实例化之前引用。
 async function getCurrentYishuHuanfuActivity() {
     return yishuHuanfuService.getCurrentYishuHuanfuActivity();
@@ -649,6 +655,24 @@ module.exports = {
     donateCharityRedFlowerLove,
     claimCharityRedFlowerDailyGift,
     claimCharityRedFlowerProgressReward,
+    // 川蜀纪行 · 宠物旅行
+    getTravelActivity: travelService.getTravelActivity,
+    getTravelMap: travelService.getTravelMap,
+    getTravelDiaries: travelService.getTravelDiaries,
+    getTravelPass: travelService.getTravelPass,
+    getTravelCardHolders: travelService.getTravelCardHolders,
+    claimTravelPass: travelService.claimTravelPass,
+    placeTravelItem: travelService.placeTravelItem,
+    sendTravelInvite: travelService.sendTravelInvite,
+    acceptTravelInvite: travelService.acceptTravelInvite,
+    refuseTravelInvite: travelService.refuseTravelInvite,
+    claimTravelInitialItem: travelService.claimTravelInitialItem,
+    claimTravelLetter: travelService.claimTravelLetter,
+    claimTravelSettle: travelService.claimTravelSettle,
+    buyTravelFood: travelService.buyTravelFood,
+    unlockTravelCard: travelService.unlockTravelCard,
+    withdrawTravelDog: travelService.withdrawTravelDog,
+    deployTravelDog: travelService.deployTravelDog,
     getCurrentYishuHuanfuActivity: yishuHuanfuService.getCurrentYishuHuanfuActivity,
     claimYishuHuanfuSeeds: yishuHuanfuService.claimYishuHuanfuSeeds,
     sellYishuHuanfuSweetPotato: yishuHuanfuService.sellYishuHuanfuSweetPotato,

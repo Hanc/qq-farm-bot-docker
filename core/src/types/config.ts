@@ -67,6 +67,20 @@ export interface AutomationConfig extends RanchAutomationConfig {
    */
   yishu_sell_after_time: string;
   yishu_daily_time?: string;
+  // 川蜀纪行 · 宠物旅行：限时活动的写动作统一挂主开关，活动结束后由
+  // travel-activity-window 归一化为关闭，历史配置不会再次拉起定时任务。
+  /** 宠物旅行自动化主开关；关闭时所有旅行写动作都不排程。 */
+  travel_auto_enabled: boolean;
+  travel_auto_claim_letter: boolean;
+  travel_auto_claim_settle: boolean;
+  travel_auto_claim_pass: boolean;
+  travel_auto_start_trip: boolean;
+  travel_auto_buy_food: boolean;
+  /** 库存为 0 时允许用来买食物的货币：默认只开金币。 */
+  travel_auto_buy_allow_gold: boolean;
+  travel_auto_buy_allow_coupon: boolean;
+  travel_auto_buy_allow_diamond: boolean;
+  travel_auto_guard_swap: boolean;
 }
 
 export interface IntervalConfig {

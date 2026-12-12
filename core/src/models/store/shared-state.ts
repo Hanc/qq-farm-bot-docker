@@ -10,6 +10,7 @@ const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
+const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
 
 const STORE_FILE: string = getDataFile('store.json');
 const ACCOUNTS_FILE: string = getDataFile('accounts.json');
@@ -91,6 +92,17 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         // 空串 = 不限时段；填 "HH:MM" 就等过了这个点才卖。
         yishu_sell_after_time: '',
         yishu_daily_time: YISHU_DAILY_DEFAULT_TIME,
+        // 宠物旅行是限时活动的写动作，主开关默认关；子开关保持可用，开启主开关后即可按下面粒度调整。
+        travel_auto_enabled: false,
+        travel_auto_claim_letter: true,
+        travel_auto_claim_settle: true,
+        travel_auto_claim_pass: true,
+        travel_auto_start_trip: true,
+        travel_auto_buy_food: true,
+        travel_auto_buy_allow_gold: true,
+        travel_auto_buy_allow_coupon: false,
+        travel_auto_buy_allow_diamond: false,
+        travel_auto_guard_swap: true,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -309,6 +321,8 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         }
         if (srcAutomation[key] !== undefined) (automation as any)[key] = (srcAutomation as any)[key];
     }
+    // 限时活动结束后把历史开关一并归一化为关闭，配置保存时写回，定时任务也不会再被拉起。
+    normalizeTravelSwitches(automation as Record<string, any>);
 
     const rawBlacklist: number[] = Array.isArray(base.friendBlacklist) ? base.friendBlacklist : [];
     const rawRanchFriendBlacklist: number[] = Array.isArray(base.ranchFriendBlacklist) ? base.ranchFriendBlacklist : [];

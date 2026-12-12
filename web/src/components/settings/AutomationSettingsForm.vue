@@ -7,6 +7,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
+import { isTravelWindowOpen } from '@/constants/travel-window'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
 import { useActivityClock } from '@/views/activity-center/useActivityClock'
 import RanchCubPriority from './RanchCubPriority.vue'
@@ -49,6 +50,7 @@ const emit = defineEmits<{
 const settings = defineModel<AutomationSettingsFormModel>({ required: true })
 const { serverNow } = useActivityClock()
 const showYishu = computed(() => isYishuWindowOpen(serverNow.value))
+const showTravel = computed(() => isTravelWindowOpen(serverNow.value))
 const yishuSellTimeOptions = [{ label: '不限', value: '' }, ...Array.from({ length: 48 }, (_, index) => {
   const time = `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`
   return { label: time, value: time }
@@ -252,6 +254,31 @@ const ranchFeedStages = [
           </div>
           <p v-if="settings.automation.yishu_auto_sell" class="mt-3 text-xs text-[var(--ui-muted)]">
             到达起卖时间后，从下一轮自动任务开始售卖，每轮间隔 10 分钟。比价只查询，实际卖出才占用好友小铺的收购额度。
+          </p>
+        </section>
+
+        <section v-if="showTravel" class="farm-card rounded-2xl p-4">
+          <h4 class="mb-3 font-bold">
+            川蜀纪行 · 宠物旅行
+          </h4>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <BaseSwitch v-model="settings.automation.travel_auto_enabled" label="启用宠物旅行自动化" />
+            <template v-if="settings.automation.travel_auto_enabled">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" label="自动领取信件" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" label="自动领取游历结算" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" label="自动领取战令奖励" />
+              <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出发旅行" />
+              <BaseSwitch v-model="settings.automation.travel_auto_buy_food" label="食物不足时自动购买" />
+              <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="自动看护换岗" />
+            </template>
+            <template v-if="settings.automation.travel_auto_enabled && settings.automation.travel_auto_buy_food">
+              <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_gold" label="允许金币购买食物" />
+              <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_coupon" label="允许点券购买食物" />
+              <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" label="允许钻石购买食物" />
+            </template>
+          </div>
+          <p class="mt-3 text-xs text-[var(--ui-muted)]">
+            只在活动有效期内排程（10 分钟一轮），活动结束后开关会自动归一化为关闭。所有写动作都发在服务端明确给出的状态上。
           </p>
         </section>
 

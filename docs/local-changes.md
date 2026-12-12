@@ -23,8 +23,12 @@
 | 上游迁移到 `muyuewang/qq-farm-bot-404` | `9fc8e2b` | 全仓库基线替换；重放上述自有文件 | 无 | **已回退** |
 | 修 TS2742：`createCaptureApi` 返回类型注解 | `748ed8f` | `core/src/capture/api-server.js`（函数声明上方 JSDoc） | 随 muyuewang 基线一起移除 | **已废弃** |
 | 基线切回 `liyangpengs/qq-farm-bot` 最后版本 | `18d6445` | 全仓库基线替换（`5049f69f`）；重放上述自有文件 | 无 | 基线替换 |
+| 川蜀纪行（宠物旅行）活动移植 | 见 git log | `core/src/activity-data/travel-2026122501.json`、`core/src/config/travel-activity-window.ts`、`core/src/proto/{travelpb,cardbookpb}.proto`、`core/src/services/activity-center/travel.ts`、`core/src/services/travel-auto.ts`、`core/src/controllers/admin/activity-center/travel-routes.ts`、`web/src/stores/travel.ts`、`web/src/components/{activity/ChuanShuActivityPanel.vue,activity/gameplays/chuanshu/*,pet/PetTravelPanel.vue}`、`web/public/activity-assets/chuanshu/*` | `core/src/utils/proto.ts`（新增 proto 与类型注册）、`core/src/services/activity-center.ts`（`createTravelService` + 导出）、`core/src/services/activity-gameplay-registry.ts`（`chuanshu` 绑定 2026122500/01）、`core/src/types/config.ts` + `core/src/models/store/shared-state.ts`（`travel_auto_*` 开关与归一化）、`core/src/core/worker.ts`（17 个 RPC case + `startTravelTimer`）、`core/src/runtime/data-provider.ts`（17 个 provider 方法）、`core/src/controllers/admin/activity-center/index.ts`（挂载路由）、`web/src/stores/activity-center.ts`、`web/src/components/activity/gameplays/index.ts`、`web/src/views/{ActivityCenter,Personal}.vue`、`web/src/components/settings/AutomationSettingsForm.vue` | 移植自 `muyuewang/qq-farm-bot-404@3dbca04` + `3afef1b`，按本仓库挂载点重接 |
+| 客户端版本与 TSDK 同步到 `1.18.0.6_20261201` | 见 git log | `core/src/config/config.ts`、`core/src/utils/tsdk-runtime.ts`、`core/src/utils/tsdk.wasm`、`core/src/utils/tsdk-wx.wasm`、`core/tests/{network-keepalive,tsdk-runtime}.test.js`、`docs/tsdk-runtime.md` | 无 | 版本与二进制同步 |
+| 游戏配置数据补齐（2026-12 新物品 / 植物 / 商店 / 图鉴） | 见 git log | `core/src/gameConfig/{ItemInfo,Plant,Goods,Illustrated}.json` | 无 | 纯追加：126 物品 + 21 植物 + 10 商店 + 23 图鉴，已有条目未改 |
 
-> 说明：除已废弃的 TS2742 补丁外，其余全部为**文档与独立脚本**，没有修改任何上游源码，因此**零冲突风险**。
+> 说明：早期条目全部为**文档与独立脚本**，零冲突风险；2026-12 起开始有功能移植（川蜀纪行、版本同步），
+> 挂载点已按本仓库实际文件写好，上游重构后照此重贴。
 > 后续新增有代码改动的功能时，请务必填写「挂载点」列。
 >
 > 2026-11-26 回切后，上游基线为 `liyangpengs/qq-farm-bot` 的 `master` @ `5049f69f`
