@@ -1,6 +1,7 @@
 export {};
 
 const { getActivityData, getActivityDataVersion } = require('../../config/activity-data-store');
+const { getTravelWindow } = require('../../config/travel-activity-window');
 
 /** 活动数据文件名：可在 data/activity-data/ 下用同名文件覆盖，改完调 reload 即生效。 */
 const CATALOG_NAME = 'travel-2026122501';
@@ -28,10 +29,6 @@ const TRAVEL_SERVICE = 'gamepb.travelpb.TravelService';
 const DOG_SERVICE = 'gamepb.dogpb.DogService';
 /** 明信片卡册（赠送/索要额度、好友持卡、碎片解锁），见 cardbookpb.proto */
 const CARD_BOOK_SERVICE = 'gamepb.cardbookpb.CardBookService';
-
-/** 活动窗口：抓包实测 begin=1796954400 / end=1799510399，与界面文案 2026-12-11 ~ 2027-01-09 一致。 */
-const ACTIVITY_BEGIN = 1796954400;
-const ACTIVITY_END = 1799510399;
 
 /** 狗与食物的默认选择：配置表里 speed 最高的狗、level 1 的第一种食物。 */
 const DEFAULT_DOG_ID = '90031';
@@ -662,14 +659,15 @@ function createTravelService(deps: any) {
         const nextLevel = levelRows.find((row: any) => Number(row.level) === level);
         const nextLevelExp = nextLevel ? Number(nextLevel.exp) || 0 : 0;
         const inviteDeadline = trip.beginTime > 0 ? trip.beginTime + INVITE_WINDOW_SEC : 0;
+        const window = getTravelWindow();
         return {
             activityId: ACTIVITY_ID,
             groupId: ACTIVITY_GROUP_ID,
             title: '川蜀纪行',
             serverTime: now,
-            beginTime: ACTIVITY_BEGIN,
-            endTime: ACTIVITY_END,
-            active: now >= ACTIVITY_BEGIN && now <= ACTIVITY_END,
+            beginTime: window.beginSec,
+            endTime: window.endSec,
+            active: now >= window.beginSec && now <= window.endSec,
             trip,
             /** 游历结算待领（TravelData.field 6 结算单，页面「领取」按钮与自动化共用） */
             settlePending: settleIsPending(data),
@@ -1227,10 +1225,11 @@ function createTravelService(deps: any) {
         const progress = tiers
             .flatMap((tier: any) => tier.conditions)
             .reduce((best: number, condition: any) => Math.max(best, condition.current), 0);
+        const window = getTravelWindow();
         return {
             activityId: ACTIVITY_ID,
             title: String(entry?.activity?.name || '川蜀纪行'),
-            endTime: Number(str(entry?.activity?.end_time) || ACTIVITY_END),
+            endTime: Number(str(entry?.activity?.end_time) || window.endSec),
             unlocked: !!fund.unlocked,
             costs: (fund.unlock_cost || []).map(itemDto),
             progress,

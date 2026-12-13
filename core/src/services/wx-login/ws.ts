@@ -88,6 +88,7 @@ export function wsRoundTrip(
         socket = open as unknown as net.Socket;
 
         open.on('error', (error: Error) => finish(error));
+        open.on('close', () => finish(new Error('WebSocket closed before reply')));
         open.on('connect', () => {
             if (!target.tls) handshake();
         });

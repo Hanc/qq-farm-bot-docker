@@ -68,3 +68,7 @@ protocol-captures/
 
 # Local deploy credentials (never commit)
 **/.deploy.env
+
+# Python bytecode
+__pycache__/
+*.pyc
