@@ -93,6 +93,7 @@ function harness(initial, hooks = {}) {
         getTravelActivity: async () => cur,
         getTravelPass: async () => (hooks.passState ? hooks.passState() : { claimable: [1, 2] }),
         claimTravelLetter: async () => record('claim-letter', { rewards: [{ id: '1005', count: 20 }] }),
+        claimTravelInitialItem: async () => record('claim-initial', { ok: true }),
         claimTravelSettle: async () => record('claim-settle', hooks.settleResult || { ok: true }),
         claimTravelPass: async () => record('claim-pass', { claimed: [1, 2], rewards: [] }),
         buyTravelFood: async (goodsId, count) => record('buy-food', { goodsId, count }),
@@ -398,4 +399,49 @@ test('活动结束后把旅行开关归一化为关闭，边界时刻保持原�
     assert.equal(isTravelActivityActive(TRAVEL_ACTIVITY_BEGIN_SEC), true);
     assert.equal(isTravelActivityActive(TRAVEL_ACTIVITY_END_SEC), true);
     assert.equal(isTravelActivityActive(TRAVEL_ACTIVITY_END_SEC + 1), false);
+});
+
+test('购买食物遇到 1049016 时自动领取初始道具并重试购买出发', async () => {
+    const state = baseState({
+        foods: [food(1, { owned: 0 })],
+        toys: [],
+    });
+    let buyCount = 0;
+    const h = harness(state, { passState: () => ({ claimable: [] }) });
+    h.deps.buyTravelFood = async (goodsId, count) => {
+        buyCount += 1;
+        if (buyCount === 1) {
+            throw new Error('gamepb.travelpb.TravelService.BuyGoods 错误: code=1049016 请先领取初始道具');
+        }
+        h.calls.push({ name: 'buy-food', value: { goodsId, count } });
+        state.foods[0].owned = 1;
+        return { ok: true };
+    };
+    const res = await runTravelAutomation(DEFAULT_FLAGS, h.deps);
+    assert.deepEqual(h.names(), ['claim-initial', 'buy-food', 'place-item']);
+    assert.equal(res.errors, 0);
+    assert.equal(res.bought, 1);
+    assert.equal(res.trip, 1);
+});
+
+test('出发遇到 1049003 时自动兜底领取游历结算并重试出发', async () => {
+    const state = baseState({
+        foods: [food(1, { owned: 1 })],
+        toys: [],
+    });
+    let placeCount = 0;
+    const h = harness(state, { passState: () => ({ claimable: [] }) });
+    h.deps.placeTravelItem = async (input) => {
+        placeCount += 1;
+        if (placeCount === 1) {
+            throw new Error('gamepb.travelpb.TravelService.PlaceItem 错误: code=1049003 当前不能调整行囊');
+        }
+        h.calls.push({ name: 'place-item', value: input });
+        return { ok: true };
+    };
+    const res = await runTravelAutomation(DEFAULT_FLAGS, h.deps);
+    assert.deepEqual(h.names(), ['claim-settle', 'place-item']);
+    assert.equal(res.errors, 0);
+    assert.equal(res.settle, 1);
+    assert.equal(res.trip, 1);
 });

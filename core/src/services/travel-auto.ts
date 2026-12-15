@@ -59,6 +59,13 @@ function number(value: any): number {
     return Number.isFinite(n) ? n : 0;
 }
 
+function errorCodeOf(error: any): string {
+    const direct = String(error?.code || '').trim();
+    if (/^\d+$/.test(direct)) return direct;
+    const match = String(error?.message || error || '').match(/\bcode=(\d+)\b/);
+    return match ? match[1] : '';
+}
+
 /**
  * 是否已有旅行中：狗状态 state=2 是权威判据，行程剩余时间做兜底。
  * 不能用 trip.status 判——它是行程序号（第 1 次=1、第 2 次=2，领完结算=0），
@@ -271,10 +278,21 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
             } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
                 skip('settle-pending', '出发前复查发现游历结算待领取，先结算再出发');
             } else if (state) {
-                await startTrip(automation, deps, state, { summary, tlog, skip, run, pause, refresh: async () => {
-                    state = await refresh();
-                    return state;
-                }, getState: () => state });
+                const tripCtx = {
+                    summary,
+                    tlog,
+                    skip,
+                    run,
+                    pause,
+                    settleClearedThisTick,
+                    refresh: async () => {
+                        state = await refresh();
+                        return state;
+                    },
+                    getState: () => state,
+                };
+                await startTrip(automation, deps, state, tripCtx);
+                settleClearedThisTick = tripCtx.settleClearedThisTick;
             }
         }
     }
@@ -331,41 +349,124 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
             skip('no-food', '高等级食物库存为 0 且不允许自动购买，跳过出发');
             return;
         }
-        const bought = await run(`购买「${food.name || food.id}」`, 'buy-food', () => deps.buyTravelFood(food.shop.goodsId, 1));
-        if (!bought) return;
-        summary.bought++;
-        tlog(`已购买「${food.name || food.id}」×1（${food.currency || food.shop?.currency_id || ''} ${number(food.price)}）`, 'success', { action: 'buy-food', goodsId: food.shop.goodsId });
-        await pause(STEP_SPACER_MS);
-        try { state = await refresh(); }
-        catch (error: any) {
-            summary.errors++;
-            tlog(`购买后刷新状态失败: ${error?.message || error}，本轮不出发`, 'error', { action: 'refresh' });
-            return;
+        let bought: any = null;
+        try {
+            bought = await deps.buyTravelFood(food.shop.goodsId, 1);
+        } catch (error: any) {
+            if (errorCodeOf(error) === '1049016' && typeof deps.claimTravelInitialItem === 'function') {
+                const claimed = await run('领取宠物旅行初始道具', 'claim-initial', () => deps.claimTravelInitialItem());
+                if (!claimed) return;
+                tlog('已自动领取宠物旅行初始道具，刷新状态后继续', 'success', { action: 'claim-initial' });
+                await pause(STEP_SPACER_MS);
+                try { state = await refresh(); }
+                catch (refreshErr: any) {
+                    summary.errors++;
+                    tlog(`领取初始道具后刷新状态失败: ${refreshErr?.message || refreshErr}，本轮不出发`, 'error', { action: 'refresh' });
+                    return;
+                }
+                const pickedAfterClaim = pickTravelFood(state, automation);
+                if (!pickedAfterClaim) {
+                    skip('no-food', '领取初始道具后没有可用的行囊食物，跳过出发');
+                    return;
+                }
+                food = pickedAfterClaim;
+                if (number(food.owned) <= 0) {
+                    if (automation.travel_auto_buy_food !== true || !food.shop?.goodsId) {
+                        skip('no-food', '高等级食物库存为 0 且不允许自动购买，跳过出发');
+                        return;
+                    }
+                    bought = await run(`购买「${food.name || food.id}」`, 'buy-food', () => deps.buyTravelFood(food.shop.goodsId, 1));
+                    if (!bought) return;
+                }
+            } else {
+                summary.errors++;
+                tlog(`购买「${food.name || food.id}」失败: ${error?.message || error}`, 'error', { action: 'buy-food' });
+                return;
+            }
         }
-        const fresh = (state?.foods || []).find((row: any) => String(row.id) === String(food.id));
-        if (!fresh || number(fresh.owned) <= 0) {
-            summary.errors++;
-            tlog(`购买后「${food.name || food.id}」库存仍为 0，本轮不出发`, 'error', { action: 'buy-food' });
-            return;
-        }
-        food = fresh;
-        // 买完可能同时改了狗/玩具状态（服务端回包是全量状态），重新按加点确认出游狗。
-        ranked = rankTravelDogs(state?.dogs);
-        if (!ranked.some((row: any) => String(row.id) === String(dog.id) && canTravel(row))) {
-            skip('dog-state-changed', '购买后宠物犬状态变化，本轮不出发，下一轮重新选狗');
-            return;
+        if (bought) {
+            summary.bought++;
+            tlog(`已购买「${food.name || food.id}」×1（${food.currency || food.shop?.currency_id || ''} ${number(food.price)}）`, 'success', { action: 'buy-food', goodsId: food.shop.goodsId });
+            await pause(STEP_SPACER_MS);
+            try { state = await refresh(); }
+            catch (error: any) {
+                summary.errors++;
+                tlog(`购买后刷新状态失败: ${error?.message || error}，本轮不出发`, 'error', { action: 'refresh' });
+                return;
+            }
+            const fresh = (state?.foods || []).find((row: any) => String(row.id) === String(food.id));
+            if (!fresh || number(fresh.owned) <= 0) {
+                summary.errors++;
+                tlog(`购买后「${food.name || food.id}」库存仍为 0，本轮不出发`, 'error', { action: 'buy-food' });
+                return;
+            }
+            food = fresh;
+            // 买完可能同时改了狗/玩具状态（服务端回包是全量状态），重新按加点确认出游狗。
+            ranked = rankTravelDogs(state?.dogs);
+            if (!ranked.some((row: any) => String(row.id) === String(dog.id) && canTravel(row))) {
+                skip('dog-state-changed', '购买后宠物犬状态变化，本轮不出发，下一轮重新选狗');
+                return;
+            }
         }
     }
 
     const toy = pickTravelToy(state);
-    const trip = await run('自动出发', 'place-item', () => deps.placeTravelItem({
+    const placeOnce = () => deps.placeTravelItem({
         foodId: food.id,
         // 玩具没库存就不带：服务层会把空 toyId 变成省略的 toy 子消息。
         toyId: toy ? toy.id : '',
         dogId: dog.id,
         foodCount: 1,
         toyCount: 1,
-    }));
+    });
+    let trip: any = null;
+    try {
+        trip = await placeOnce();
+    } catch (error: any) {
+        const code = errorCodeOf(error);
+        if (code === '1049003' && automation.travel_auto_claim_settle === true && !ctx.settleClearedThisTick && typeof deps.claimTravelSettle === 'function') {
+            const settled = await run('兜底领取游历结算', 'claim-settle', () => deps.claimTravelSettle());
+            if (!settled) return;
+            ctx.settleClearedThisTick = true;
+            if (settled.alreadyClaimed !== true) {
+                summary.settle++;
+                tlog('已兜底领取游历结算，刷新状态后重试出发', 'success', { action: 'claim-settle' });
+            }
+            await pause(STEP_SPACER_MS);
+            try { state = await refresh(); }
+            catch (refreshErr: any) {
+                summary.errors++;
+                tlog(`兜底结算后刷新状态失败: ${refreshErr?.message || refreshErr}，本轮不出发`, 'error', { action: 'refresh' });
+                return;
+            }
+            if (isTraveling(state)) {
+                skip('traveling', '兜底结算后发现已有宠物犬在旅行中，跳过本次出发');
+                return;
+            }
+            ranked = rankTravelDogs(state?.dogs);
+            if (!ranked.some((row: any) => String(row.id) === String(dog.id) && canTravel(row))) {
+                skip('dog-state-changed', '兜底结算后宠物犬状态变化，下一轮重新选狗');
+                return;
+            }
+            trip = await run('自动出发', 'place-item', placeOnce);
+        } else if (code === '1049016' && typeof deps.claimTravelInitialItem === 'function') {
+            const claimed = await run('领取宠物旅行初始道具', 'claim-initial', () => deps.claimTravelInitialItem());
+            if (!claimed) return;
+            tlog('已自动领取宠物旅行初始道具，刷新状态后重试出发', 'success', { action: 'claim-initial' });
+            await pause(STEP_SPACER_MS);
+            try { state = await refresh(); }
+            catch (refreshErr: any) {
+                summary.errors++;
+                tlog(`领取初始道具后刷新状态失败: ${refreshErr?.message || refreshErr}，本轮不出发`, 'error', { action: 'refresh' });
+                return;
+            }
+            trip = await run('自动出发', 'place-item', placeOnce);
+        } else {
+            summary.errors++;
+            tlog(`自动出发失败: ${error?.message || error}`, 'error', { action: 'place-item' });
+            return;
+        }
+    }
     if (!trip) return;
     summary.trip++;
     tlog(`已出发：「${dog.name || dog.id}」带「${food.name || food.id}」×1${toy ? ` + 「${toy.name || toy.id}」×1` : '（无玩具库存，不带玩具）'}`, 'success', {
@@ -417,6 +518,7 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
         travelAutomation = (config: any) => runTravelAutomation(config, {
             getTravelActivity: () => service.getTravelActivity(),
             getTravelPass: () => service.getTravelPass(),
+            claimTravelInitialItem: () => service.claimTravelInitialItem(),
             claimTravelLetter: () => service.claimTravelLetter(),
             claimTravelSettle: () => service.claimTravelSettle(),
             claimTravelPass: () => service.claimTravelPass(),
