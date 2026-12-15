@@ -174,3 +174,41 @@ test('client guid helpers produce a 32-char hex id and encode a masked ping fram
     assert.equal(frame[0], 0x89);
     assert.ok(frame.length > 2);
 });
+
+test('WeChat session keeps guid subscription open until confirm or destroy', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalRegistrar = guidRegistrar.current;
+    let closed = 0;
+    guidRegistrar.current = async () => ({ close: () => { closed += 1; } });
+    globalThis.fetch = async (url) => {
+        const target = String(url);
+        if (target.includes('/connect/qrconnect'))
+            return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from('<img src="/connect/qrcode/qr-uuid-keep">') };
+        if (target.includes('/connect/qrcode/'))
+            return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from([0x89, 0x50, 0x4E, 0x47]) };
+        if (target.includes('/pc_yyb/pcyyb_oauth')) {
+            assert.equal(closed, 0, 'OAuth 回调发出时订阅应仍保持打开');
+            const h = new Headers();
+            h.append('set-cookie', 'openid=oid; Path=/');
+            h.append('set-cookie', 'accesstoken=atk; Path=/');
+            return { status: 200, headers: h, arrayBuffer: async () => Buffer.from('{}') };
+        }
+        if (target.includes('pcyyb_get_wx_login_buffer_auth'))
+            return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from(JSON.stringify({ code: 0, ext_info: { list_s: { login_buffer: { value: ['buf'] } } } })) };
+        return { status: 200, headers: new Headers(), arrayBuffer: async () => Buffer.from(JSON.stringify({ code: 0, nick_name: 'ok' })) };
+    };
+
+    try {
+        const svc = new WxLoginService();
+        const { session } = await svc.createQrSession();
+        assert.equal(closed, 0);
+        session.oauthCode = 'code-1';
+        await svc.confirm(session);
+        assert.equal(closed, 1);
+        svc.destroy(session);
+        assert.equal(closed, 1);
+    } finally {
+        globalThis.fetch = originalFetch;
+        guidRegistrar.current = originalRegistrar;
+    }
+});

@@ -59,26 +59,40 @@ export function encodeClientFrame(opcode: number, payload: Buffer): Buffer {
     return Buffer.concat([Buffer.from(header), Buffer.from(mask), masked]);
 }
 
-/** 单次握手 + 发一帧 + 等待指定 opcode 的应答帧，读完即断开。 */
-export function wsRoundTrip(
+/** 单次握手 + 发一帧 + 等待指定 opcode 的应答帧；keepAliveMs > 0 时保留连接并返回 close 句柄。 */
+function wsExchange(
     rawUrl: string,
     opcode: number,
     payload: Buffer,
     expectOpcode: number,
     timeoutMs: number,
-): Promise<{ opcode: number, payload: Buffer }> {
+    keepAliveMs = 0,
+): Promise<{ opcode: number, payload: Buffer, close: () => void }> {
     const target = parseWsUrl(rawUrl);
     return new Promise((resolve, reject) => {
         let settled = false;
         let socket: net.Socket;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let holdTimer: ReturnType<typeof setTimeout> | undefined;
+        const closeSocket = () => {
+            if (holdTimer) {
+                clearTimeout(holdTimer);
+                holdTimer = undefined;
+            }
+            socket?.destroy();
+        };
         const finish = (error: Error | null, reply?: { opcode: number, payload: Buffer }) => {
             if (settled) return;
             settled = true;
             if (timer) clearTimeout(timer);
-            socket?.destroy();
+            if (error || keepAliveMs <= 0) {
+                closeSocket();
+            } else {
+                holdTimer = setTimeout(closeSocket, keepAliveMs);
+                holdTimer.unref?.();
+            }
             if (error) reject(error);
-            else resolve(reply!);
+            else resolve({ ...reply!, close: closeSocket });
         };
         timer = setTimeout(() => finish(new Error('WebSocket round trip timed out')), timeoutMs);
 
@@ -87,8 +101,14 @@ export function wsRoundTrip(
             : net.connect({ host: target.host, port: target.port });
         socket = open as unknown as net.Socket;
 
-        open.on('error', (error: Error) => finish(error));
-        open.on('close', () => finish(new Error('WebSocket closed before reply')));
+        open.on('error', (error: Error) => {
+            if (settled) closeSocket();
+            else finish(error);
+        });
+        open.on('close', () => {
+            if (settled) closeSocket();
+            else finish(new Error('WebSocket closed before reply'));
+        });
         open.on('connect', () => {
             if (!target.tls) handshake();
         });
@@ -113,6 +133,7 @@ export function wsRoundTrip(
         }
 
         open.on('data', (chunk: Buffer) => {
+            if (settled) return;
             buffer = Buffer.concat([buffer, chunk]);
             if (!handshakeDone) {
                 const end = buffer.indexOf('\r\n\r\n');
@@ -161,7 +182,30 @@ export function wsRoundTrip(
     });
 }
 
+/** 单次握手 + 发一帧 + 等待指定 opcode 的应答帧，读完即断开。 */
+export function wsRoundTrip(
+    rawUrl: string,
+    opcode: number,
+    payload: Buffer,
+    expectOpcode: number,
+    timeoutMs: number,
+): Promise<{ opcode: number, payload: Buffer }> {
+    return wsExchange(rawUrl, opcode, payload, expectOpcode, timeoutMs, 0)
+        .then(({ opcode: op, payload: buf }) => ({ opcode: op, payload: buf }));
+}
+
 /** 发 PING（opcode 0x09）并等待 PONG（opcode 0x0a）。 */
 export function wsPing(url: string, payload: string, timeoutMs: number): Promise<Buffer> {
     return wsRoundTrip(url, 0x9, Buffer.from(payload, 'utf8'), 0xA, timeoutMs).then(reply => reply.payload);
+}
+
+/** 订阅型 PING：收到 PONG 后保持连接直到调用 close() 或超时，确保网关维持 guid 会话。 */
+export function wsSubscribe(
+    url: string,
+    payload: string,
+    timeoutMs: number,
+    maxHoldMs = 150_000,
+): Promise<{ close: () => void }> {
+    return wsExchange(url, 0x9, Buffer.from(payload, 'utf8'), 0xA, timeoutMs, maxHoldMs)
+        .then(({ close }) => ({ close }));
 }

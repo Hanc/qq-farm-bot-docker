@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { getNativeWxLoginCode } from './native-protocol';
-import { wsPing } from './ws';
+import { wsSubscribe } from './ws';
 
 const QR_CONNECT_URL = 'https://open.weixin.qq.com/connect/qrconnect';
 const QR_IMAGE_BASE = 'https://open.weixin.qq.com/connect/qrcode/';
@@ -26,6 +26,8 @@ export interface WxLoginSession {
     uuid: string;
     /** 扫码会话 guid：既是 OAuth state，也是回调时网关校验的 Ual-Access-Guid。 */
     guid?: string;
+    /** 维持 guid 在线的 WebSocket 订阅关闭句柄（回调完成或会话销毁时关闭）。 */
+    closeSubscription?: () => void;
     oauthCode?: string;
     openid?: string;
     nickname?: string;
@@ -101,9 +103,9 @@ export function newClientGuid(): string {
  * 经 subscribe 网关注册 guid：TLS WebSocket 发 PING（负载 {"guid":"<guid>","type":2}），
  * 收到 PONG 才算激活。未注册的 guid 在 OAuth 回调会被网关直接拒绝（403 / -107）。
  */
-export async function registerClientGuid(guid: string, timeoutMs = GUID_REGISTER_TIMEOUT_MS): Promise<void> {
+export async function registerClientGuid(guid: string, timeoutMs = GUID_REGISTER_TIMEOUT_MS): Promise<{ close: () => void }> {
     try {
-        await wsPing(SUBSCRIBE_URL, JSON.stringify({ guid, type: 2 }), timeoutMs);
+        return await wsSubscribe(SUBSCRIBE_URL, JSON.stringify({ guid, type: 2 }), timeoutMs);
     } catch (error: any) {
         const detail = String(error?.message || error);
         if (/timed out|timeout/i.test(detail)) {
@@ -114,7 +116,7 @@ export async function registerClientGuid(guid: string, timeoutMs = GUID_REGISTER
 }
 
 /** 可注入的 guid 注册入口：运行时走真实 WebSocket，测试里替换成桩。 */
-export const guidRegistrar: { current: (guid: string, timeoutMs?: number) => Promise<void> } = {
+export const guidRegistrar: { current: (guid: string, timeoutMs?: number) => Promise<{ close?: () => void } | void> } = {
     current: (guid, timeoutMs) => registerClientGuid(guid, timeoutMs),
 };
 
@@ -203,25 +205,31 @@ async function fetchUserInfo(
 export class WxLoginService {
     async createQrSession(): Promise<{ session: WxLoginSession; qr: Buffer }> {
         const cookies = new Map<string, string>();
-        // 先激活 guid 再出码：OAuth state 就是 guid，回调时网关还会核对 Cookie 与 Ual-Access-Guid 三者一致。
+        // 先激活 guid 再出码，并保持订阅连接直到 OAuth 回调完成或会话销毁。
         const guid = newClientGuid();
-        await guidRegistrar.current(guid);
-        const params = new URLSearchParams({
-            appid: OAUTH_APP_ID,
-            redirect_uri: `${CALLBACK_URL}?login_type=WX`,
-            response_type: 'code',
-            scope: 'snsapi_login,snsapi_runtime_pcsdk',
-            state: guid,
-            fast_login: '1',
-            self_redirect: 'true',
-        });
-        const page = await request(`${QR_CONNECT_URL}?${params}`, cookies);
-        if (page.status < 200 || page.status >= 300) throw new Error(`Unable to create WeChat QR session (HTTP ${page.status})`);
-        const uuid = /\/connect\/qrcode\/([^"'>\s]+)/.exec(page.body.toString('utf8'))?.[1];
-        if (!uuid) throw new Error('Unable to parse the WeChat QR session');
-        const qr = await request(`${QR_IMAGE_BASE}${encodeURIComponent(uuid)}`, cookies);
-        if (qr.status < 200 || qr.status >= 300) throw new Error(`Unable to download WeChat QR image (HTTP ${qr.status})`);
-        return { session: { cookies, uuid, guid }, qr: qr.body };
+        const sub = await guidRegistrar.current(guid);
+        const closeSubscription = sub && typeof sub.close === 'function' ? sub.close : undefined;
+        try {
+            const params = new URLSearchParams({
+                appid: OAUTH_APP_ID,
+                redirect_uri: `${CALLBACK_URL}?login_type=WX`,
+                response_type: 'code',
+                scope: 'snsapi_login,snsapi_runtime_pcsdk',
+                state: guid,
+                fast_login: '1',
+                self_redirect: 'true',
+            });
+            const page = await request(`${QR_CONNECT_URL}?${params}`, cookies);
+            if (page.status < 200 || page.status >= 300) throw new Error(`Unable to create WeChat QR session (HTTP ${page.status})`);
+            const uuid = /\/connect\/qrcode\/([^"'>\s]+)/.exec(page.body.toString('utf8'))?.[1];
+            if (!uuid) throw new Error('Unable to parse the WeChat QR session');
+            const qr = await request(`${QR_IMAGE_BASE}${encodeURIComponent(uuid)}`, cookies);
+            if (qr.status < 200 || qr.status >= 300) throw new Error(`Unable to download WeChat QR image (HTTP ${qr.status})`);
+            return { session: { cookies, uuid, guid, closeSubscription }, qr: qr.body };
+        } catch (error) {
+            try { closeSubscription?.(); } catch {}
+            throw error;
+        }
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
@@ -250,9 +258,15 @@ export class WxLoginService {
         const guid = session.guid || 'web';
         if (session.guid) session.cookies.set('guid', session.guid);
         const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: guid });
-        const callback = await request(`${CALLBACK_URL}?${params}`, session.cookies, session.guid
-            ? { headers: { 'User-Agent': CLIENT_USER_AGENT, 'Referer': WEIXIN_REFERER, 'Ual-Access-Guid': guid } }
-            : {});
+        let callback: HttpResult;
+        try {
+            callback = await request(`${CALLBACK_URL}?${params}`, session.cookies, session.guid
+                ? { headers: { 'User-Agent': CLIENT_USER_AGENT, 'Referer': WEIXIN_REFERER, 'Ual-Access-Guid': guid } }
+                : {});
+        } finally {
+            try { session.closeSubscription?.(); } catch {}
+            session.closeSubscription = undefined;
+        }
         if (callback.status === 403) {
             throw new Error(session.guid
                 ? 'WeChat authorization callback failed (HTTP 403)：guid 会话未通过网关校验，请重新扫码（会话激活超时或已被风控）'
@@ -294,6 +308,8 @@ export class WxLoginService {
     }
 
     destroy(session: WxLoginSession): void {
+        try { session.closeSubscription?.(); } catch {}
+        session.closeSubscription = undefined;
         session.cookies.clear();
         session.guid = undefined;
         session.oauthCode = undefined;
