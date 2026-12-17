@@ -481,7 +481,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 const { addRanchFriendToBlacklist } = require('../models/store');
                 if (!addRanchFriendToBlacklist(accountId, gid)) return;
                 worker.process.send({ type: 'config_sync', config: buildConfigSnapshotForAccount(accountId) });
-                log('牧场', `${msg.friendName || `GID:${gid}`} 不是好友，已加入牧场黑名单`, {
+                log('牧场', `${msg.friendName ? `${msg.friendName} (GID:${gid})` : `GID:${gid}`} 已不是好友，已加入牧场黑名单不再巡查（可手动删除该好友）`, {
                     accountId: String(accountId), accountName: worker.name, module: 'ranch', event: 'ranch_friend_blacklist', result: 'ok',
                 });
             } catch (error: any) {

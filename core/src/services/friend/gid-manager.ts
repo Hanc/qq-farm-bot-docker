@@ -113,7 +113,7 @@ export function isInvalidFriendAccessError(error: any, entered: boolean): boolea
     const code = parseRpcErrorCode(error);
     if (!code || isTransientNetworkError(error)) return false;
     const message = String(error?.errorMessage || error?.message || '');
-    if (code === 1001048 || /不是好友|非好友|好友关系不存在|not (?:a |your )?friends?\b/i.test(message)) return true;
+    if (code === 1001048 || code === 1045216 || /不是好友|非好友|好友关系不存在|not (?:a |your )?friends?\b/i.test(message)) return true;
     return !entered && /(?:好友|玩家|用户|农场|GID)(?:已被删除|已删除|不存在|无效)|无效的?(?:好友|GID)|(?:friend|user|farm) not found|invalid (?:friend|gid)/i.test(message);
 }
 

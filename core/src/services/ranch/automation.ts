@@ -562,14 +562,13 @@ async function run(options: { farmDeadline?: () => number; canContinue?: () => b
                                 friendRetryAt.delete(friend.gid);
                                 markStep();
                             } catch (error: any) {
-                                if (error.name !== 'GatewayError' || error.serviceName !== 'gamepb.visitpb.VisitService'
-                                    || error.methodName !== 'EnterHomestead') throw error;
+                                if (!isSkippableFriendEntryError(error)) throw error;
                                 markStep();
                                 friendRetryAt.set(friend.gid, Date.now() + FRIEND_ENTRY_RETRY_MS);
                                 // 仅在服务端明确给出非好友原因时请求主进程持久化。
-                                const nonFriend = error.code === 1002002 && /不是(?:你的)?好友|非好友|(?:没有|不存在)好友关系|\bnot (?:a |your )?friend\b/i.test(error.errorMessage);
+                                const nonFriend = isNonFriendRanchError(error);
                                 if (!nonFriend || !postToMaster({ type: 'ranch_friend_blacklist_add', gid: friend.gid, friendName: friend.name })) {
-                                    log('牧场', `暂不能拜访 ${friend.name}：${error.message}`, { module: 'ranch', event: 'ranch_friend', result: 'skipped' });
+                                    log('牧场', `暂不能拜访 ${friend.name} (GID:${friend.gid})：${error.message}`, { module: 'ranch', event: 'ranch_friend', result: 'skipped' });
                                 }
                             }
                             pendingFriend = null;
@@ -601,8 +600,25 @@ async function run(options: { farmDeadline?: () => number; canContinue?: () => b
     }
 }
 
+function isNonFriendRanchError(error: any): boolean {
+    if (!error || error.name !== 'GatewayError') return false;
+    const code = Number(error.code);
+    if (code === 1045216) return true;
+    const msg = String(error.errorMessage || error.message || '');
+    return [1002002, 1001048].includes(code)
+        && /还?不是(?:你的)?好友|非好友|(?:没有|不存在)好友关系|\bnot (?:a |your )?friend\b/i.test(msg);
+}
+
+function isSkippableFriendEntryError(error: any): boolean {
+    if (!error || error.name !== 'GatewayError') return false;
+    if (isNonFriendRanchError(error)) return true;
+    return (error.serviceName === 'gamepb.visitpb.VisitService' && error.methodName === 'EnterHomestead')
+        || (error.serviceName === 'gamepb.animalpb.AnimalService' && error.methodName === 'GetRanchDetail');
+}
+
 module.exports = {
     run, getRoutineState, selectAnimal, requestMarketCheck, noteMarketVisit, noteBookReward, noteRanchFacilities,
+    isNonFriendRanchError, isSkippableFriendEntryError,
     resetSchedule: () => {
         requestMarketCheck();
         nextCheckAt = 0;
