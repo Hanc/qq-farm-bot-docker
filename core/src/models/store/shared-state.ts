@@ -103,6 +103,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_buy_allow_coupon: false,
         travel_auto_buy_allow_diamond: false,
         travel_auto_guard_swap: true,
+        prioritize_activity_seeds: true,
         qingmei_auto_claim_seed: true,
         qingmei_auto_brew_sell: true,
         qingmei_auto_buy_coupon: false,

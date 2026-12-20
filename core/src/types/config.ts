@@ -81,6 +81,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_buy_allow_coupon: boolean;
   travel_auto_buy_allow_diamond: boolean;
   travel_auto_guard_swap: boolean;
+  /** 活动期间自动优先种植背包里的进行中活动种子（如黑布林/红薯等），剩余空地仍按原最优策略补种 */
+  prioritize_activity_seeds: boolean;
   /** 琼酿换万金：每日自动领取黑布林种子 */
   qingmei_auto_claim_seed: boolean;
   /** 琼酿换万金：自动酿造并分享出售 */

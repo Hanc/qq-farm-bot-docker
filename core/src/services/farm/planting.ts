@@ -5,8 +5,8 @@ export {};
 
 const protobuf = require('protobufjs');
 const { performance } = require('node:perf_hooks');
-const { getPlantNameBySeedId, formatGrowTime, getPlantGrowTime, getAllSeeds, getPlantBySeedId } = require('../../config/gameConfig');
-const { getPreferredSeed, getAutomation, getPlantingStrategy, getBagSeedPriority, getBagSeedMultiLandReservationEnabled, getBagSeedLandTypes, getBagSeedFallbackStrategy, getPlantDelaySeconds } = require('../../models/store');
+const { getPlantNameBySeedId, formatGrowTime, getPlantGrowTime, getAllSeeds, getPlantBySeedId, getSeedActivityIds } = require('../../config/gameConfig');
+const { getPreferredSeed, getAutomation, getPlantingStrategy, getBagSeedPriority, getBagSeedMultiLandReservationEnabled, getBagSeedLandTypes, getBagSeedFallbackStrategy, getPlantDelaySeconds, getPlantBlacklist } = require('../../models/store');
 const { getUserState, getWsErrorState, sendMsgAsync } = require('../../utils/network');
 const { toNum, getServerTimeSec, log, logWarn, sleep } = require('../../utils/utils');
 const { types } = require('../../utils/proto');
@@ -729,6 +729,151 @@ async function resolveLandTypeMapForBagSeeds(knownLands: any[]): Promise<Map<num
     return landTypeById;
 }
 
+/**
+ * 从背包种子中筛选出「当前进行中活动」的活动种子：
+ * - 通过 ItemInfo.json 的 activity_id 与 sell_cond(活动区间外:<id>) 自动识别，无需硬编码活动种子 ID；
+ * - 仅在对应活动窗口处于进行中（beginTime <= nowSec < endTime）时优先种植，过期活动残留种子不会抢占常规最优策略；
+ * - 遵守黑名单与账号等级限制；多个进行中活动种子按结束时间升序优先，避免快结束的活动浪费。
+ */
+function selectActiveActivityBagSeeds(
+    bagSeeds: any[],
+    activityWindows: ReadonlyArray<{ id: string; beginTime: number; endTime: number }>,
+    options: { level?: number; blacklist?: Iterable<number>; nowSec?: number } = {},
+): any[] {
+    const nowSec = Number.isFinite(options.nowSec) ? Number(options.nowSec) : getServerTimeSec();
+    const level = Math.max(0, toNum(options.level));
+    const blacklist = new Set<number>(Array.from(options.blacklist || [], id => toNum(id)).filter(Boolean));
+    const activeEndById = new Map<string, number>();
+    for (const win of Array.isArray(activityWindows) ? activityWindows : []) {
+        const id = String(win?.id || '').trim();
+        const begin = toNum(win?.beginTime);
+        const end = toNum(win?.endTime);
+        if (id && begin > 0 && end > begin && nowSec >= begin && nowSec < end) {
+            activeEndById.set(id, end);
+        }
+    }
+    if (activeEndById.size === 0) return [];
+
+    const matched: Array<any & { _earliestEnd: number; _matchedActivityIds: string[] }> = [];
+    for (const seed of Array.isArray(bagSeeds) ? bagSeeds : []) {
+        const seedId = toNum(seed?.seedId);
+        const count = toNum(seed?.count);
+        if (seedId <= 0 || count <= 0 || blacklist.has(seedId)) continue;
+        const requiredLevel = Math.max(0, toNum(seed?.requiredLevel));
+        if (level > 0 && requiredLevel > level) continue;
+        const activityIds: string[] = getSeedActivityIds(seedId);
+        if (!activityIds.length) continue;
+        const activeMatches = activityIds.filter(id => activeEndById.has(id));
+        if (!activeMatches.length) continue;
+        const earliestEnd = Math.min(...activeMatches.map(id => activeEndById.get(id)!));
+        matched.push({
+            ...seed,
+            seedId,
+            count,
+            requiredLevel,
+            name: seed?.name || getPlantNameBySeedId(seedId),
+            plantSize: Math.max(1, toNum(seed?.plantSize) || getPlantSizeBySeedId(seedId)),
+            _earliestEnd: earliestEnd,
+            _matchedActivityIds: activeMatches,
+        });
+    }
+
+    matched.sort((a, b) =>
+        (a._earliestEnd - b._earliestEnd)
+        || (b.count - a.count)
+        || (b.requiredLevel - a.requiredLevel)
+        || (a.seedId - b.seedId),
+    );
+    return matched;
+}
+
+async function plantActiveActivitySeeds(
+    targetLandIds: number[],
+    state: any,
+    options: { propagateErrors?: boolean; pacing?: PlantingPacing } = {},
+): Promise<{ remainingLandIds: number[]; plantedLandIds: number[]; uncertain: boolean }> {
+    const pacing = options.pacing || { lastPlantAt: null };
+    if (targetLandIds.length === 0 || pacing.deferred) {
+        return { remainingLandIds: [...targetLandIds], plantedLandIds: [], uncertain: false };
+    }
+    let bagSeeds: any[] = [];
+    try {
+        bagSeeds = await getBagSeeds();
+    } catch {
+        return { remainingLandIds: [...targetLandIds], plantedLandIds: [], uncertain: false };
+    }
+    // 背包中没有任何活动种子时直接零开销跳过，不额外查询活动窗口。
+    if (!bagSeeds.some((seed: any) => toNum(seed?.count) > 0 && getSeedActivityIds(toNum(seed?.seedId)).length > 0)) {
+        return { remainingLandIds: [...targetLandIds], plantedLandIds: [], uncertain: false };
+    }
+
+    let activityWindows: any[] = [];
+    try {
+        const { getActivityWindows } = require('../activity-windows');
+        activityWindows = await getActivityWindows();
+    } catch (e: any) {
+        logWarn('种植', `查询进行中活动窗口失败，本轮跳过活动种子优先种植: ${e.message}`, {
+            module: 'farm', event: '种植种子', result: 'activity_window_error',
+        });
+        return { remainingLandIds: [...targetLandIds], plantedLandIds: [], uncertain: false };
+    }
+
+    const activeSeeds = selectActiveActivityBagSeeds(bagSeeds, activityWindows, {
+        level: state?.level,
+        blacklist: getPlantBlacklist(),
+    });
+    if (activeSeeds.length === 0) {
+        return { remainingLandIds: [...targetLandIds], plantedLandIds: [], uncertain: false };
+    }
+
+    let remainingLandIds = [...targetLandIds];
+    const plantedLandIds: number[] = [];
+    const usedLogs: string[] = [];
+    let uncertain = false;
+
+    for (const seed of activeSeeds) {
+        if (remainingLandIds.length === 0 || uncertain || pacing.deferred) break;
+        const allLayouts: PlantingLayout[] = buildPlantingLayouts(remainingLandIds, seed.plantSize);
+        let layouts: PlantingLayout[] = selectNonOverlappingLayouts(allLayouts, seed.count);
+        if (layouts.length === 0) continue;
+        if (isSlicedPlanting(pacing)) layouts = layouts.slice(0, 1);
+
+        const result = await plantSeeds(seed.seedId, layouts.map(layout => layout.anchorLandId), {
+            maxPlantCount: layouts.length,
+            layouts,
+            propagateErrors: options.propagateErrors,
+            pacing,
+        });
+        const consumed = new Set<number>([
+            ...(Array.isArray(result.reservedLandIds) ? result.reservedLandIds : []),
+            ...(Array.isArray(result.occupiedLandIds) ? result.occupiedLandIds : []),
+        ].map((id: any) => toNum(id)).filter(Boolean));
+        remainingLandIds = remainingLandIds.filter(id => !consumed.has(id));
+        if (result.planted > 0) {
+            plantedLandIds.push(...result.plantedLandIds);
+            usedLogs.push(`${seed.name}x${result.planted}`);
+            if (!result.uncertain && remainingLandIds.length > 0 && isSlicedPlanting(pacing)) pacing.deferred = true;
+        }
+        if (result.uncertain) {
+            uncertain = true;
+            logWarn('种植', `活动种子 ${seed.name} 种植状态不确定，本轮暂停后续补种`, {
+                module: 'farm', event: '种植种子', result: 'activity_plant_uncertain', seedId: seed.seedId,
+            });
+        }
+    }
+
+    if (usedLogs.length > 0) {
+        log('种植', `活动期间优先种植背包活动种子: ${usedLogs.join('，')}`, {
+            module: 'farm', event: '种植种子', result: 'ok', strategy: 'activity_priority', count: plantedLandIds.length,
+        });
+    }
+    return {
+        remainingLandIds,
+        plantedLandIds: [...new Set(plantedLandIds)],
+        uncertain,
+    };
+}
+
 async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[], options: {
     propagateErrors?: boolean;
     knownLands?: any[];
@@ -772,6 +917,23 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
 
     if (landsToPlant.length === 0) return { plantedLands: [] };
 
+    const activityPlantedLands: number[] = [];
+    const automation = getAutomation() || {};
+    if (automation.prioritize_activity_seeds !== false && !pacing.deferred) {
+        const activityResult = await plantActiveActivitySeeds(landsToPlant, state, {
+            propagateErrors: options.propagateErrors,
+            pacing,
+        });
+        activityPlantedLands.push(...activityResult.plantedLandIds);
+        landsToPlant = activityResult.remainingLandIds;
+        if (activityResult.uncertain || landsToPlant.length === 0 || pacing.deferred) {
+            if (activityPlantedLands.length > 0) {
+                await runFertilizerByConfig(activityPlantedLands, options);
+            }
+            return { plantedLands: [...new Set(activityPlantedLands)] };
+        }
+    }
+
     const accountStrategy = String(getPlantingStrategy() || '').trim();
 
     // 背包种子优先策略
@@ -798,7 +960,7 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
             return { plantedLands: [] };
         }
 
-        const plantedLands: number[] = bagResult.plantedLandIds || [];
+        const plantedLands: number[] = [...activityPlantedLands, ...(bagResult.plantedLandIds || [])];
 
         // 如果允许回退且有剩余空地，使用第二优先策略补种
         if (bagResult.fallbackAllowed && bagResult.remainingLandIds.length > 0 && !pacing.deferred) {
@@ -826,10 +988,11 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
 
     // 其他策略：从商店购买种植
     const shopResult = await plantFromShop(landsToPlant, state, undefined, { ...options, pacing });
-    if (shopResult.plantedLands && shopResult.plantedLands.length > 0) {
-        await runFertilizerByConfig(shopResult.plantedLands, options);
+    const allPlanted = [...new Set([...activityPlantedLands, ...(shopResult.plantedLands || [])])];
+    if (allPlanted.length > 0) {
+        await runFertilizerByConfig(allPlanted, options);
     }
-    return shopResult;
+    return { ...shopResult, plantedLands: allPlanted };
 }
 
 async function plantFromShop(landsToPlant: number[], state: any, overrideStrategy?: string, options: { propagateErrors?: boolean; pacing?: PlantingPacing } = {}): Promise<any> {
@@ -1232,6 +1395,7 @@ module.exports = {
     plantSeeds,
     getPlantingStrategyLabel,
     sortBagSeedsForPlanting,
+    selectActiveActivityBagSeeds,
     resolveSeedLandTypes,
     plantFromBagSeeds,
     findBestSeed,

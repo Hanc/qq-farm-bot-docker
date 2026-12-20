@@ -209,6 +209,9 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.farm" class="automation-setting-item" label="自动种植收获" />
             </div>
             <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.prioritize_activity_seeds" label="活动期间优先种活动种子" />
+            </div>
+            <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_harvest_tiangong" label="自动收获天工作物" />
             </div>
             <div class="automation-setting-item">

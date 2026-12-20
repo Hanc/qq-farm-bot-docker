@@ -625,6 +625,20 @@ function toMutantEffectDto(effect: MutantEffectItem | undefined, id: number): Mu
     };
 }
 
+function getSeedActivityIds(seedId: number | string): string[] {
+    const id = Number(seedId) || 0;
+    const item = id > 0 ? getItemById(id) : undefined;
+    if (!item || Number(item.type) !== 5) return [];
+    const ids = new Set<string>();
+    const actId = Number(item.activity_id);
+    if (Number.isFinite(actId) && actId > 0) ids.add(String(actId));
+    const sellCond = String(item.sell_cond || '');
+    for (const match of sellCond.matchAll(/活动区间外:(\d+)/g)) {
+        if (match[1]) ids.add(match[1]);
+    }
+    return [...ids];
+}
+
 function getMutantEffectById(mutantId: number | string): MutantEffectDto | undefined {
     const id = Number(mutantId) || 0;
     if (id <= 0) return undefined;
@@ -762,6 +776,7 @@ module.exports = {
     parseSells,
     getEffectiveSellInfo,
     getSeedImageBySeedId,
+    getSeedActivityIds,
     // 配置管理查询
     getAllFruits,
     getAllItems,

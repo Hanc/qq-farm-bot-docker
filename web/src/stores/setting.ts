@@ -89,6 +89,7 @@ export interface AutomationConfig {
   mystery_shop_purchase_notify?: boolean
   skip_own_weed_bug?: boolean
   show_manual_fertilizer?: boolean
+  prioritize_activity_seeds?: boolean
   qingmei_auto_claim_seed?: boolean
   qingmei_auto_brew_sell?: boolean
   qingmei_auto_buy_coupon?: boolean
