@@ -125,6 +125,17 @@ port.on('message', message => {
         else if (job) { job.cancelled = true; job.deny?.(new Error(message.error?.message || '请求已取消')); }
         return;
     }
+    if (op === 'close') {
+        bound = false;
+        for (const job of jobs.values()) { job.cancelled = true; job.deny?.(released()); }
+        Promise.resolve(network.cleanup(params?.reason || '账号已停止'))
+            .catch(() => {})
+            .finally(() => {
+                if (id !== undefined) port.postMessage({ id, ok: true, result: {} });
+                setImmediate(() => process.exit(0));
+            });
+        return;
+    }
     const task = op === 'open' ? open(params) : op === 'resume' ? resume(message.epoch) : request(id, message.epoch, params);
     if (op === 'request' || op === 'resume') inFlight.add(task);
     void task.then(result => port.postMessage({ id, ok: true, result }),

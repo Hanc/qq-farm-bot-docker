@@ -30,6 +30,7 @@ class GatewaySession {
     readonly worker: Worker;
     owner?: Peer;
     opening?: Promise<any>;
+    private stopping?: Promise<number>;
     private epoch = 0;
     private seq = 0;
     private pending = new Map<number, { resolve: (value: any) => void; reject: (err: Error) => void; peer?: Peer; requestId?: string }>();
@@ -101,7 +102,10 @@ class GatewaySession {
                 try { send(this.owner, { kind: 'event', event: message.event, data: message.data }); }
                 catch { this.owner.socket.destroy(); }
             }
-            if (message.event === 'disconnected') this.stop(message.data.reason || '游戏连接结束', false);
+            if (message.event === 'disconnected') {
+                this.finish(new Error(message.data.reason || '游戏连接结束'), false);
+                if (!this.stopping) void this.worker.terminate();
+            }
             return;
         }
         const job = this.pending.get(message.id);
@@ -130,9 +134,29 @@ class GatewaySession {
         this.pending.clear();
     }
 
-    stop(reason: string, notify = true) {
+    stop(reason: string, notify = true): Promise<number> {
         this.finish(new Error(reason), notify);
-        return this.worker.terminate();
+        if (this.stopping) return this.stopping;
+        // 先通知工作线程执行 network.cleanup() 发送正常 WebSocket 关闭帧，超时再兜底强杀。
+        this.stopping = new Promise<number>(resolve => {
+            let settled = false;
+            const done = (code: number) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(code);
+            };
+            const timer = setTimeout(() => {
+                void this.worker.terminate().then(done, () => done(1));
+            }, 1500);
+            this.worker.once('exit', done);
+            try {
+                this.worker.postMessage({ op: 'close', params: { reason } });
+            } catch {
+                void this.worker.terminate().then(done, () => done(1));
+            }
+        });
+        return this.stopping;
     }
 }
 
