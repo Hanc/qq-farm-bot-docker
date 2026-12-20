@@ -141,4 +141,41 @@ async function prepareResearch(raw: any, animalIdInput: any): Promise<any> {
     };
 }
 
-module.exports = { getLabInfo, prepareResearch, parseLabInfo, labFacility };
+function selectLabAnimal(
+    animals: any[],
+    shinyProgress: Map<number, { collectedColors: number; unlocked: boolean }>,
+    bagBalance: (itemId: number) => bigint,
+): any | null {
+    const pineCones = bagBalance(1008);
+    const goldVouchers = bagBalance(1007);
+    const candidates = animals
+        .map((animal: any) => {
+            const costs = Array.isArray(animal.costItems) ? animal.costItems : [];
+            if (!costs.length) return null;
+            // 自动培育只走松果+金券路线，绝不自动消耗点券（1002）。
+            if (costs.some((c: any) => Number(c.id) === 1002)) return null;
+            const pineCost = BigInt(costs.find((c: any) => Number(c.id) === 1008)?.count || 0);
+            const goldCost = BigInt(costs.find((c: any) => Number(c.id) === 1007)?.count || 0);
+            if (pineCost <= 0n || goldCost <= 0n) return null;
+            if (pineCones < pineCost || goldVouchers < goldCost) return null;
+            const cfg = animalMap.get(Number(animal.id));
+            const fruitId = Number(cfg?.product_item?.id || 0);
+            const progress = shinyProgress.get(fruitId);
+            const collectedColors = progress ? Number(progress.collectedColors || 0) : 0;
+            const cubStock = bagBalance(Number(animal.shineItemId || 0));
+            return { animal, goldCost, collectedColors, incomplete: collectedColors < 5, cubStock };
+        })
+        .filter(Boolean) as Array<{ animal: any; goldCost: bigint; collectedColors: number; incomplete: boolean; cubStock: bigint }>;
+
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => {
+        if (a.incomplete !== b.incomplete) return a.incomplete ? -1 : 1;
+        if (a.collectedColors !== b.collectedColors) return a.collectedColors - b.collectedColors;
+        if (a.cubStock !== b.cubStock) return a.cubStock < b.cubStock ? -1 : 1;
+        if (a.goldCost !== b.goldCost) return a.goldCost < b.goldCost ? -1 : 1;
+        return Number(a.animal.id) - Number(b.animal.id);
+    });
+    return candidates[0].animal;
+}
+
+module.exports = { getLabInfo, prepareResearch, parseLabInfo, labFacility, selectLabAnimal };

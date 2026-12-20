@@ -298,4 +298,16 @@ async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number
     return { rewards, completed: plan.count };
 }
 
-module.exports = { getBook, getGiantBookEntries: readGiantBookEntries, prepareBookClaim, claimBook, clearGiantBookNew };
+async function getShinyBookProgress(): Promise<Map<number, { collectedColors: number; unlocked: boolean }>> {
+    const shiny = await readShinyBook();
+    const map = new Map<number, { collectedColors: number; unlocked: boolean }>();
+    for (const entry of Array.isArray(shiny.list) ? shiny.list : []) {
+        const fruitId = Number(entry?.fruit_id || 0);
+        if (!fruitId || !entry.shine) continue;
+        const dto = shinyAnimalDto(entry);
+        map.set(fruitId, { collectedColors: dto.collectedColors, unlocked: dto.unlocked });
+    }
+    return map;
+}
+
+module.exports = { getBook, getGiantBookEntries: readGiantBookEntries, getShinyBookProgress, prepareBookClaim, claimBook, clearGiantBookNew };

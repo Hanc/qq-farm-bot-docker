@@ -17,6 +17,8 @@ const reservations = require('./operation-state');
 const { getAmbientSendContext, runWithSendContext } = require('./context');
 const daily = require('./daily');
 const interactions = require('./friends');
+const labService = require('./lab');
+const bookService = require('./book');
 
 let nextCheckAt = 0;
 let lastCycleEndAt = 0;
@@ -48,6 +50,7 @@ let marketCheckPending = true;
 let marketRunId = 0;
 let lastMarketRotation: MarketRotation | null = null;
 const lastMarketBalances = new Map<number, bigint>();
+let labExhaustedUntilMs = 0;
 
 function resetCycle(keepFriendProgress = false): void {
     completedPhases.clear();
@@ -471,6 +474,27 @@ async function run(options: { farmDeadline?: () => number; canContinue?: () => b
                 }
             });
 
+            await phase('lab', async () => {
+                if (!enabled('ranch_lab')) return;
+                if (labExhaustedUntilMs > Date.now()) return;
+                const facility = labService.labFacility(raw);
+                if (!facility || facility.state !== 1) return;
+                if (available(1008) < 1000n) return;
+                const labInfo = await labService.getLabInfo(raw);
+                if (labInfo.freeRemaining <= 0) {
+                    if (labInfo.resetTimeMs > Date.now()) labExhaustedUntilMs = labInfo.resetTimeMs;
+                    return;
+                }
+                const shinyProgress = await bookService.getShinyBookProgress().catch(() => new Map());
+                let remaining = labInfo.freeRemaining;
+                while (remaining > 0 && available(1008) >= 1000n) {
+                    const chosen = labService.selectLabAnimal(labInfo.animals, shinyProgress, available);
+                    if (!chosen) break;
+                    if (!await act('ranch_lab', 'research', { animalId: chosen.id }, 1007, `${chosen.id}:${remaining}`)) break;
+                    remaining--;
+                }
+            });
+
             await phase('feed-normal', async () => {
                 if (!enabled('ranch_feed_normal')) return;
                 const normalStage = getAutomation().ranch_feed_normal_stage;
@@ -627,6 +651,7 @@ module.exports = {
         friendRetryAt.clear();
         shedCheckPending = true;
         shedNotifyRevision++;
+        labExhaustedUntilMs = 0;
         retryAt = 0;
         resetCycle();
     },

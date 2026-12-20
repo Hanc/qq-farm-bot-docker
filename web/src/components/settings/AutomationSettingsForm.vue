@@ -75,6 +75,7 @@ const ranchSwitches = [
   ['ranch_feed_organic', '有机罐头', 'ranch_feed_organic_stage'],
   ['ranch_task', '自动领取任务奖励'],
   ['ranch_illustrated', '自动领取图鉴奖励'],
+  ['ranch_lab', '自动培育闪耀幼崽（仅用松果）'],
   ['ranch_share', '每日分享礼包'],
   ['ranch_daily_benefit', '每日商城福利'],
 ] as const
