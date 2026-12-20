@@ -1,6 +1,6 @@
 import { animalMap, cubMap } from './ranch-animals';
 
-const RANCH_FEED_STAGES = ['any', 'longest', 'to_production', 'near_harvest'] as const;
+export const RANCH_FEED_STAGES = ['any', 'longest', 'to_production', 'near_harvest'] as const;
 export type RanchFeedStage = typeof RANCH_FEED_STAGES[number];
 export const RANCH_NEAR_HARVEST_MS = 10 * 60_000;
 

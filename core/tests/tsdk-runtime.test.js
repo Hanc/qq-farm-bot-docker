@@ -17,7 +17,7 @@ const {
 
 // SHA-256 of the v3.9.0.1796373278 output for the synthetic regression OpenID.
 // 2026-12-12 重算：TSDK 换到 1.18.0.6 的 QQ v3.9.0.1796373278 后，version 字符串进入 wasm 输出，向量随之变化。
-const EXPECTED_QQ_CREDENTIAL_SHA256 = '1714137260789d558e38d15477880af20eb4bf2b6554fd430fcbdc5edc8eea3d';
+const EXPECTED_QQ_CREDENTIAL_SHA256 = '78db067ceb03c85ef54ef079e58a1aa09c73a84fb21274ec5ec4977bef4e5d1e';
 
 test('TSDK selects the mini-program host profile by account platform', () => {
     assert.deepEqual(resolveTsdkHostProfile('qq'), {
@@ -49,7 +49,7 @@ test('bundled TSDK matches the pinned QQ build', () => {
     const wasmPath = path.join(__dirname, '..', 'src', 'utils', 'tsdk.wasm');
     const hash = crypto.createHash('sha256').update(fs.readFileSync(wasmPath)).digest('hex');
 
-    assert.equal(TSDK_VERSION, 'v3.9.0.1796373278');
+    assert.equal(TSDK_VERSION, 'v3.9.0.1797539261');
     assert.equal(hash, TSDK_SHA256);
 });
 
@@ -91,7 +91,7 @@ test('QQ host inputs reproduce the complete synthetic credential byte vector', a
 
 test('WeChat loads its pinned WASM and reports unsupported host calls without user data', async () => {
     const build = TSDK_BUILDS.wx;
-    assert.equal(build.version, 'v3.9.0.1796372452');
+    assert.equal(build.version, 'v3.9.0.1797585237');
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../src/utils', build.file))).digest('hex'), build.sha256);
     const originalGet = https.get;
     const originalRequest = https.request;

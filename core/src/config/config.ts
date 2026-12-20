@@ -43,13 +43,17 @@ interface RuntimeConfig extends SystemConfig {
 // ============ 设备预设 ============
 
 // clientVersion 由 CONFIG.clientVersion 动态获取，不写死在预设中
-// 2026-12-05: 官方握手 / PlayerLogin / Heartbeat 的网关版本已是 1.18.0.6_20261201
-// （wss://gate-obt.nqf.qq.com/prod/ws?ver=1.18.0.6_20261201）。
-const DEFAULT_CLIENT_VERSION = '1.18.0.6_20261201';
-const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1796461158667;
-// 同一轮抓包（platform=wx）与微信官方包配置一致，双端版本号相同、TSDK 构建各自独立。
-const DEFAULT_WX_CLIENT_VERSION = '1.18.0.6_20261201';
-const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1796461158667;
+// Verified in the official QQ PlayerLogin and Handshake from the 2026-11-27/28 capture (session-1795793391966).
+// 2026-12-05: client updated to 1.18.0.6_20261201 (wss://gate-obt.nqf.qq.com/prod/ws?ver=1.18.0.6_20261201).
+// 2026-12-13: client updated to 1.18.1.19_20261210 — read from the official miniapp config asset
+// (assets/resources/import/27/270bcfa0…json): { "version": "1.18.1.19", "proto": "20261210" }.
+// 2026-12-13 晚: 微信包 95 的 config.version 已到 1.18.1.20，QQ 与微信同版，升到 1.18.1.20_20261210。
+// 仓库沿用“版本_协议日期”拼法；12-11 构建的 1.18.1.14 + 20261210 已验证与线上一致。
+const DEFAULT_CLIENT_VERSION = '1.18.2.24_20261218';
+const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1797577200000;
+// 微信端 97 包更新到 1.18.2.25_20261218，与 QQ 端保持同批协议日期。
+const DEFAULT_WX_CLIENT_VERSION = '1.18.2.25_20261218';
+const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1797604560000;
 const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
 
 function resolveClientVersion(savedVersion: unknown, savedUpdatedAt: unknown, platform = 'qq'): { clientVersion: string; clientVersionUpdatedAt: number } {
