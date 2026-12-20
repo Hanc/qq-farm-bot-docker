@@ -81,6 +81,14 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_buy_allow_coupon: boolean;
   travel_auto_buy_allow_diamond: boolean;
   travel_auto_guard_swap: boolean;
+  /** 琼酿换万金：每日自动领取黑布林种子 */
+  qingmei_auto_claim_seed: boolean;
+  /** 琼酿换万金：自动酿造并分享出售 */
+  qingmei_auto_brew_sell: boolean;
+  /** 琼酿换万金：自动用点券购买特惠商城的每日限购黑布林礼包（默认关闭） */
+  qingmei_auto_buy_coupon: boolean;
+  /** 琼酿换万金：自动用钻石购买特惠商城的永久限购黑布林礼包（默认关闭） */
+  qingmei_auto_buy_diamond: boolean;
 }
 
 export interface IntervalConfig {

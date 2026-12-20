@@ -7,6 +7,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
+import { isQingMeiWindowOpen } from '@/constants/qingmei-window'
 import { isTravelWindowOpen } from '@/constants/travel-window'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
 import { useActivityClock } from '@/views/activity-center/useActivityClock'
@@ -51,6 +52,7 @@ const settings = defineModel<AutomationSettingsFormModel>({ required: true })
 const { serverNow } = useActivityClock()
 const showYishu = computed(() => isYishuWindowOpen(serverNow.value))
 const showTravel = computed(() => isTravelWindowOpen(serverNow.value))
+const showQingMei = computed(() => isQingMeiWindowOpen(serverNow.value))
 const yishuSellTimeOptions = [{ label: '不限', value: '' }, ...Array.from({ length: 48 }, (_, index) => {
   const time = `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`
   return { label: time, value: time }
@@ -255,6 +257,21 @@ const ranchFeedStages = [
           </div>
           <p v-if="settings.automation.yishu_auto_sell" class="mt-3 text-xs text-[var(--ui-muted)]">
             到达起卖时间后，从下一轮自动任务开始售卖，每轮间隔 10 分钟。比价只查询，实际卖出才占用好友小铺的收购额度。
+          </p>
+        </section>
+
+        <section v-if="showQingMei" class="farm-card rounded-2xl p-4">
+          <h4 class="mb-3 font-bold">
+            琼酿换万金
+          </h4>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="每日自动领取黑布林种子" />
+            <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动酿造紫琼酿并分享出售" />
+            <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="自动用点券买每日限购礼包" />
+            <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="自动用钻石买永久限购礼包" />
+          </div>
+          <p class="mt-3 text-xs text-[var(--ui-muted)]">
+            只在活动有效期内排程（10 分钟一轮）。购买点券/钻石礼包涉及付费货币，默认关闭。
           </p>
         </section>
 

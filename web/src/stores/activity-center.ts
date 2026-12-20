@@ -411,6 +411,29 @@ export interface QingMeiIngredientDto extends ActivityItemDto {
   key: string
   mutantTypes: string[]
   mutantTypeNames: string[]
+  qingMeiUnitGold?: number
+}
+
+export interface QingMeiMallOfferDto {
+  goodsId: string
+  kind: 'coupon' | 'diamond' | string
+  name: string
+  rewards: ActivityItemDto[]
+  price: {
+    id: string
+    name: string
+    count: string
+    balance: string | null
+  }
+  limit: {
+    type: number
+    typeName: string
+    bought: number
+    max: number
+    remaining: number
+  } | null
+  purchasable: boolean
+  unavailableReason: string
 }
 
 export interface QingMeiActivityDto {
@@ -428,6 +451,8 @@ export interface QingMeiActivityDto {
   baseGold: string
   basePrice: string
   guaranteedPrice: string
+  rewardBalance?: string | null
+  rewardBalanceKnown?: boolean
   currentRound: number
   started: boolean
   maxRounds: number
@@ -436,6 +461,8 @@ export interface QingMeiActivityDto {
   quoteTotals: string[]
   quote: QingMeiQuoteDto | null
   dailySeed: { claimed: boolean, grantId: string, reward: ActivityItemDto } | null
+  mallOffers?: QingMeiMallOfferDto[]
+  mallError?: string
   actions: {
     claimSeed: ActivityActionDto
     start: ActivityActionDto
@@ -507,7 +534,7 @@ export interface ActivityCenterSnapshotDto {
   actions: ActivityActionsDto
 }
 
-export type ActivityMutationKey = 'claimPass' | 'lightConstellation' | 'claimSolar' | 'exchange' | 'claimQixiBridge' | 'giftQixiSachet' | 'claimQingMeiSeed' | 'startQingMeiBrew' | 'continueQingMeiBrew' | 'settleQingMeiBrew' | 'claimCharitySeeds' | 'donateCharityLove' | 'claimCharityDailyGift' | 'claimCharityProgress' | 'lightWeatherResearch' | 'buyWeatherBottle' | 'scanWeatherFriends' | 'collectWeatherBottle' | 'summonWeatherRain'
+export type ActivityMutationKey = 'claimPass' | 'lightConstellation' | 'claimSolar' | 'exchange' | 'claimQixiBridge' | 'giftQixiSachet' | 'claimQingMeiSeed' | 'purchaseQingMeiMallOffer' | 'startQingMeiBrew' | 'continueQingMeiBrew' | 'settleQingMeiBrew' | 'claimCharitySeeds' | 'donateCharityLove' | 'claimCharityDailyGift' | 'claimCharityProgress' | 'lightWeatherResearch' | 'buyWeatherBottle' | 'scanWeatherFriends' | 'collectWeatherBottle' | 'summonWeatherRain'
 
 function isRecord(value: unknown): value is ActivityRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -1048,8 +1075,8 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
   return {
     activityId: text(raw.activityId, raw.activity_id),
     dailyActivityId: text(raw.dailyActivityId, raw.daily_activity_id),
-    name: text(raw.name, '青酿换万金'),
-    title: text(raw.title, raw.name, '青酿换万金'),
+    name: text(raw.name, '琼酿换万金'),
+    title: text(raw.title, raw.name, '琼酿换万金'),
     startTime: toMilliseconds(first(raw.startTime, raw.start_time)),
     endTime: toMilliseconds(first(raw.endTime, raw.end_time)),
     rules: normalizeRules(raw.rules),
@@ -1068,6 +1095,7 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
         key: text(entry.key, `${uid}:${mutantTypes.join(',')}`),
         mutantTypes,
         mutantTypeNames,
+        qingMeiUnitGold: finiteNumber(entry.qingMeiUnitGold) || 1,
       }
     }),
     balance: raw.balance === null || raw.balance === undefined ? null : text(raw.balance),
@@ -1075,6 +1103,8 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
     baseGold: text(raw.baseGold),
     basePrice: text(raw.basePrice),
     guaranteedPrice: text(raw.guaranteedPrice),
+    rewardBalance: raw.rewardBalance === null || raw.rewardBalance === undefined ? null : text(raw.rewardBalance),
+    rewardBalanceKnown: bool(raw.rewardBalanceKnown),
     currentRound: finiteNumber(raw.currentRound) || 0,
     started: bool(raw.started),
     maxRounds: finiteNumber(raw.maxRounds) || 3,
@@ -1096,6 +1126,34 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
           reward: normalizeItem(dailySeedRaw.reward),
         }
       : null,
+    mallOffers: records(raw.mallOffers).map((offer) => {
+      const price = record(offer.price)
+      const limit = record(offer.limit)
+      return {
+        goodsId: text(offer.goodsId),
+        kind: text(offer.kind),
+        name: text(offer.name),
+        rewards: records(offer.rewards).map(normalizeItem),
+        price: {
+          id: text(price.id),
+          name: text(price.name),
+          count: text(price.count),
+          balance: price.balance === null || price.balance === undefined ? null : text(price.balance),
+        },
+        limit: Object.keys(limit).length
+          ? {
+              type: finiteNumber(limit.type) || 0,
+              typeName: text(limit.typeName),
+              bought: finiteNumber(limit.bought) || 0,
+              max: finiteNumber(limit.max) || 0,
+              remaining: finiteNumber(limit.remaining) || 0,
+            }
+          : null,
+        purchasable: bool(offer.purchasable),
+        unavailableReason: text(offer.unavailableReason),
+      }
+    }),
+    mallError: text(raw.mallError),
     actions: {
       claimSeed: action('claimSeed'),
       start: action('start'),
@@ -1706,6 +1764,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     claimQixiBridge: false,
     giftQixiSachet: false,
     claimQingMeiSeed: false,
+    purchaseQingMeiMallOffer: false,
     startQingMeiBrew: false,
     continueQingMeiBrew: false,
     settleQingMeiBrew: false,
@@ -1762,7 +1821,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     loadedAccountId.value = ''
     serverClockOffset.value = 0
     clearWeatherFriends()
-    pendingActions.value = { claimPass: false, lightConstellation: false, claimSolar: false, exchange: false, claimQixiBridge: false, giftQixiSachet: false, claimQingMeiSeed: false, startQingMeiBrew: false, continueQingMeiBrew: false, settleQingMeiBrew: false, claimCharitySeeds: false, donateCharityLove: false, claimCharityDailyGift: false, claimCharityProgress: false, lightWeatherResearch: false, buyWeatherBottle: false, scanWeatherFriends: false, collectWeatherBottle: false, summonWeatherRain: false }
+    pendingActions.value = { claimPass: false, lightConstellation: false, claimSolar: false, exchange: false, claimQixiBridge: false, giftQixiSachet: false, claimQingMeiSeed: false, purchaseQingMeiMallOffer: false, startQingMeiBrew: false, continueQingMeiBrew: false, settleQingMeiBrew: false, claimCharitySeeds: false, donateCharityLove: false, claimCharityDailyGift: false, claimCharityProgress: false, lightWeatherResearch: false, buyWeatherBottle: false, scanWeatherFriends: false, collectWeatherBottle: false, summonWeatherRain: false }
   }
 
   function clearActionMessages() {
@@ -2021,6 +2080,10 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     return mutate('claimQingMeiSeed', '/qingmei/daily-seed/claim', accountId)
   }
 
+  function purchaseQingMeiMallOffer(accountId: string, kind: 'coupon' | 'diamond') {
+    return mutate('purchaseQingMeiMallOffer', '/qingmei/mall/purchase', accountId, { kind })
+  }
+
   function startQingMeiBrew(accountId: string, ingredients: Array<{ uid: string, count: number }>) {
     return mutate('startQingMeiBrew', '/qingmei/brew/start', accountId, { ingredients })
   }
@@ -2195,6 +2258,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     claimQixiBridgeRewards,
     giftQixiSachet,
     claimQingMeiDailySeed,
+    purchaseQingMeiMallOffer,
     startQingMeiBrew,
     continueQingMeiBrew,
     settleQingMeiBrew,

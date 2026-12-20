@@ -632,6 +632,12 @@ function getMutantEffectById(mutantId: number | string): MutantEffectDto | undef
     return effect ? toMutantEffectDto(effect, id) : undefined;
 }
 
+function getMutantEffectRaw(mutantId: number | string): any | undefined {
+    const id = Number(mutantId) || 0;
+    if (id <= 0) return undefined;
+    return mutantEffectMap.get(id);
+}
+
 function getMutantEffectsByIds(ids: Array<number | string> | undefined | null): MutantEffectDto[] {
     if (!Array.isArray(ids)) return [];
     const seen = new Set<number>();
@@ -766,6 +772,7 @@ module.exports = {
     getLandConfigByCoordinate,
     getAllLandConfigs,
     getMutantEffectById,
+    getMutantEffectRaw,
     getMutantEffectsByIds,
     getMutantTypeNames,
     getIllustratedTypeByParam,

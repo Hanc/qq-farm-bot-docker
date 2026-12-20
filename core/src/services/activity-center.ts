@@ -9,7 +9,7 @@ import { getDirectoryWindows } from '../config/activity-data-store';
 const LongModule = require('long');
 const { sendMsgAsync, GatewayError } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByIds } = require('../config/gameConfig');
+const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByIds, getMutantEffectRaw } = require('../config/gameConfig');
 const { getServerTimeSec, getSystemDateKey } = require('../utils/utils');
 const { getBag, getBagItems } = require('./warehouse');
 const { getActivityWindows, getSellConditionContext } = require('./activity-windows');
@@ -328,6 +328,7 @@ const {
 const {
     getCurrentQingMeiActivity,
     claimQingMeiDailySeed,
+    purchaseQingMeiMallOffer,
     startQingMeiBrew,
     continueQingMeiBrew,
     settleQingMeiBrew,
@@ -338,6 +339,7 @@ const {
     getBag,
     getBagItems,
     getMutantEffectsByIds,
+    getMutantEffectRaw,
     getActivityWindows,
     getSystemDateKey,
     reportActivityShare,
@@ -351,6 +353,7 @@ const {
     activityWindowIsActive,
     serializeMutation,
     getActivityCenterSnapshot,
+    getUserState: (...args: any[]) => require('../utils/network').getUserState(...args),
 });
 
 function readBagBalances(bagReply: any, currencyIds: string[]): Map<string, string> {
@@ -677,6 +680,7 @@ module.exports = {
     claimSolarTerm,
     getCurrentQingMeiActivity,
     claimQingMeiDailySeed,
+    purchaseQingMeiMallOffer,
     startQingMeiBrew,
     continueQingMeiBrew,
     settleQingMeiBrew,

@@ -23,6 +23,7 @@ const { checkDailyShareStatus, getShareDailyState } = require('../services/share
 const { refreshActivityWindows } = require('../services/activity-windows');
 const { startYishuTimer, stopYishuTimer } = require('../services/yishuhuanfu-auto');
 const { startTravelTimer } = require('../services/travel-auto');
+const { startQingMeiTimer } = require('../services/qingmei-auto');
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData } = require('../services/status');
 const { setRecordGoldExpHook } = require('../services/status');
@@ -515,6 +516,7 @@ function startBusinessLoops(): void {
     startMysteryShopTimer();
     startYishuTimer(workerScheduler, () => loginReady);
     startTravelTimer(workerScheduler, () => loginReady);
+    startQingMeiTimer(workerScheduler, () => loginReady);
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -614,6 +616,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startMysteryShopTimer();
             startYishuTimer(workerScheduler, () => loginReady);
             startTravelTimer(workerScheduler, () => loginReady);
+            startQingMeiTimer(workerScheduler, () => loginReady);
         }
     }
 
@@ -1191,6 +1194,9 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'claimQingMeiDailySeed':
                     result = await require('../services/activity-center').claimQingMeiDailySeed();
+                    break;
+                case 'purchaseQingMeiMallOffer':
+                    result = await require('../services/activity-center').purchaseQingMeiMallOffer(args[0]);
                     break;
                 case 'startQingMeiBrew':
                     result = await require('../services/activity-center').startQingMeiBrew(args[0]);
