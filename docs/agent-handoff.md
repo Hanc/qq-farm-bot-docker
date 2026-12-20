@@ -35,7 +35,7 @@
 | **腾讯云** | `root@1.12.227.234` | 4C / 3.6G / 69G | `/www/wwwroot/qq-farm-bot`（SSH 拉码） | `qq-farm-bot` + `session-host`（面板 `:3007`，4 个 **微信** 账号）。**同机另跑 `wecom-prod-*`、`uptime-kuma`，切勿误动** |
 | **阿里云** | `root@8.129.237.122` | 2C / 1.8G + 4G Swap / 40G | `/home/qq-farm-bot`（HTTPS 拉码） | `qq-farm-bot` + `session-host`（面板 `:3007`，4 个 **QQ** 账号）+ 同机 `/home/qq-miniapp-auth`（`napcat` + `qq-miniapp-auth`，见第 4 节） |
 
-- 两台服务器当前均已运行最新提交 `b82fac5`，`qq-farm-bot` 与 `session-host` 均为 `healthy`。
+- 两台服务器当前均已运行最新提交 `0f3dc14`，`qq-farm-bot` 与 `session-host` 均为 `healthy`（已包含牧场培育所/闪耀图鉴/装扮、优雅下线、琼酿换万金 `2026121700`）。
 - **通知推送**：两台均已在容器内 `/app/core/data/store.json` 配置并启用 **飞书（`feishu`）** 渠道（原配置已备份为 `store.json.bak.feishu`），支持账号下线与神秘商人提醒。
 
 ---
@@ -54,11 +54,20 @@
 2. **改业务代码 / 前端 / 新活动（最常用，`--app-only` 不掉线）**：
    - 只重建 `qq-farm-bot`，**不动 `session-host`**，新容器启动后会自动接回原有会话：
      ```bash
+     # 在腾讯云（3.6G 内存）拉码并构建
      git fetch origin master && git reset --hard origin/master
      NPM_REGISTRY=https://registry.npmmirror.com/ docker compose build qq-farm-bot
      docker compose up -d --no-deps --force-recreate qq-farm-bot
      ```
-   - 腾讯云有 `nginx-gateway` 反代时顺手执行 `nginx -s reload` 清掉旧容器 IP 缓存；更新前后核对 `docker compose ps -q session-host` 容器 ID 保持一致。
+   - **【铁律】禁止在阿里云（`8.129.237.122`，仅 1.8G 内存）本机执行 `docker compose build`**：BuildKit 并行执行 `tsc` 与 `vite build` 会打满内存触发 Linux OOM Killer（`exitCode=137`），直接强杀正在运行的 `session-host` 导致所有已登录 QQ 账号掉线。
+   - **阿里云标准发布方式**：两台服务器同架构且代码一致，直接将腾讯云构建好的 `qq-farm-bot:latest` 镜像导出并传输至阿里云加载，再无损重建业务容器：
+     ```bash
+     # 1) 腾讯云导出镜像 -> 传输到阿里云 docker load（不占用阿里云编译内存）
+     # 2) 阿里云仅拉码同步仓库状态并无损重建：
+     git fetch origin master && git reset --hard origin/master
+     docker compose up -d --no-deps --force-recreate qq-farm-bot
+     ```
+   - 腾讯云有 `nginx-gateway` 反代时顺手执行 `nginx -s reload` 清掉旧容器 IP 缓存；更新前后务必核对两台服务器的 `docker compose ps -q session-host` 容器 ID 与 `RestartCount` 保持不变。
 3. **更换 `tsdk.wasm` / `tsdk-wx.wasm` 或修改 `packages/session-contract` IPC 协议时**：
    - 需全量执行 `docker compose up -d --force-recreate`（会重建 `session-host`，账号需到面板重新启动/扫码一次）。
 
@@ -72,14 +81,16 @@
   - NapCat 接口签名：保存在阿里云 `/home/qq-miniapp-auth/.env.docker` 的 `API_SIGNING_SECRET`（敏感凭据不写入仓库文档）。
 - **已做的关键定制（升级或重装时勿覆盖丢失）**：
   - `napcat` 服务指定了 `entrypoint: ["node", "/app/load.cjs"]`，跳过镜像原 `entrypoint.sh` 的 `mount --bind /proc/1/cgroup` 操作，避免触发阿里云安全中心「恶意注入」误报。
-  - `/home/qq-miniapp-auth/server.js`（备份在 `server.js.bak`）新增 `fetchFreshQrAfterRefresh` 轮询，解决刷新二维码后立即读取到旧码导致扫码报过期的问题。
-- **排障经验**：若 QQ 扫码获取二维码报 `timeout of 10000ms exceeded` 或 `QRCode Get Error`，先检查 `docker logs napcat` 是否出现 worker `signal=11` 崩溃卡死，执行 `docker restart napcat` 即可恢复。
+  - `/home/qq-miniapp-auth/server.js`（原版备份 `server.js.bak`、2026-12-20 备份 `server.js.bak.20261220`）包含两项补丁：`fetchFreshQrAfterRefresh` 轮询解决旧二维码过期；`loginStartInternal` 检测到 NapCat 残留已登录态时自动调用 `requestNapcatLogout("stale-login")` 复位并重试取码，避免返回无二维码任务锁死工作流。
+- **排障经验**：
+  - `napcat` 空闲时必须保持**未登录状态**（每次农场扫码登录由 `qq-miniapp-auth` 临时驱动登录并在取码后自动注销），切勿手动把 `napcat` 登录成固定账号。
+  - 若 QQ 扫码报 `timeout of 10000ms exceeded`、`QRCode Get Error` 或 `coreReady: false`：先查 `docker logs napcat` 是否因 `signal=11` 崩溃导致容器内 `/root/.config/QQ` 状态卡死；必要时清理 `napcat` 容器内 `/root/.config/QQ` 后单独 `docker restart napcat`（**勿动 `qq-farm-bot` 和 `session-host`**）。
 
 ---
 
 ## 5. 开发与运维避坑清单
 
-- **版本号门控**：新活动（如宠物旅行）若游戏服返回 `code=1000026 功能未开启`，优先核对面板系统设置中的客户端版本号（当前需 `1.18.1.14_20261210`；仓库 `core/src/config/config.ts` 默认值为 `1.18.0.6_20261201`），以及账号自身是否解锁宠物/达到等级。
+- **版本号门控**：新活动（如宠物旅行、琼酿换万金、牧场培育所/闪耀）若游戏服返回 `code=1000026 功能未开启`，优先核对面板系统设置中的客户端版本号（当前仓库 `core/src/config/config.ts` 默认值为 QQ `1.18.2.24_20261218` / 微信 `1.18.2.25_20261218`），以及账号自身是否解锁对应功能/达到等级。
 - **宠物旅行页面入口**：活动中心 → 川蜀纪行仅展示战令奖励；出发 / 地图 / 纪念在 **我的农场（个人页）→ 宠物旅行**。
 - **国内镜像与构建**：服务器拉取 Docker Hub 基础镜像若超时，可用 `docker.1ms.run/library/...` 或 `swr.cn-north-4.myhuaweicloud.com/ddn-k8s/...` 拉取后 `docker tag`；`docker compose build` 务必传入 `NPM_REGISTRY=https://registry.npmmirror.com/`。
 - **Git 规范**：commit message 统一使用简体中文 + Conventional Commits 前缀；禁止提交 `.deploy.env`、`__pycache__/`、`*.pyc` 及任何凭据/Webhook。
