@@ -495,6 +495,27 @@ async function run(options: { farmDeadline?: () => number; canContinue?: () => b
                 }
             });
 
+            await phase('decor-place', async () => {
+                if (!enabled('ranch_decor_place')) return;
+                const decor = require('./decor');
+                const panel = await decor.getRanchDecorPanel(raw);
+                let remaining = panel.limit - panel.placedCount;
+                if (remaining <= 0 || !panel.available.length) return;
+                for (const candidate of decor.sortPlaceCandidates(panel.available)) {
+                    if (remaining <= 0) break;
+                    if (await act('ranch_decor_place', 'placeDecor', { uid: candidate.uid })) remaining--;
+                }
+            });
+
+            await phase('decor-gift', async () => {
+                if (!enabled('ranch_decor_gift')) return;
+                const decor = require('./decor');
+                const panel = await decor.getRanchDecorPanel(raw);
+                for (const entry of panel.placed.filter((row: any) => row.pendingGifts > 0)) {
+                    await act('ranch_decor_gift', 'claimDecorReward', { slot: entry.slot });
+                }
+            });
+
             await phase('feed-normal', async () => {
                 if (!enabled('ranch_feed_normal')) return;
                 const normalStage = getAutomation().ranch_feed_normal_stage;

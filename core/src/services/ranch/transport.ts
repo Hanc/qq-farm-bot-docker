@@ -18,6 +18,8 @@ const ROUTES: Record<string, [string, string, string, string?]> = {
     research: ['ranchlabpb.RanchLabService', 'ResearchAnimal', 'RanchResearchAnimal'],
     decor: ['ranchdecorpb.RanchDecorService', 'GetRanchDecorPanel', 'RanchGetRanchDecorPanel'],
     placeDecor: ['ranchdecorpb.RanchDecorService', 'PlaceDecor', 'RanchPlaceDecor'],
+    recallDecor: ['ranchdecorpb.RanchDecorService', 'RecallDecor', 'RanchRecallDecor'],
+    claimDecorReward: ['ranchdecorpb.RanchDecorService', 'ClaimDecorRewards', 'RanchClaimDecorRewards'],
     upgrade: ['homesteadpb.HomesteadService', 'UpgradeBuilding', 'RanchUpgradeBuilding'],
     // 沙漏（1006）加速：扣的是沙漏秒数，减的是建筑升级剩余时间。
     speedUpUpgrade: ['homesteadpb.HomesteadService', 'SpeedUpBuildingUpgrade', 'RanchSpeedUpBuildingUpgrade'],
@@ -45,6 +47,7 @@ const ROUTES: Record<string, [string, string, string, string?]> = {
     unlockItems: ['itempb.ItemService', 'UnlockItems', 'UnlockItems', 'UnlockItemsReply'],
     sell: ['itempb.ItemService', 'Sell', 'RanchSell'],
     useCan: ['itempb.ItemService', 'Use', 'RanchUse'],
+    useItem: ['itempb.ItemService', 'Use', 'Use', 'UseReply'],
     // 读取集市轮次状态：RotationShopNotify 只推送到访，具体场次/时间要从 ShopProfiles 拉。
     shopProfiles: ['shoppb.ShopService', 'ShopProfiles', 'ShopProfiles'],
     shop: ['shoppb.ShopService', 'ShopInfo', 'ShopInfo'],

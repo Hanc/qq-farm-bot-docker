@@ -32,6 +32,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_task: true,
     ranch_illustrated: true,
     ranch_lab: true,
+    ranch_decor_place: true,
+    ranch_decor_gift: true,
     ranch_share: true,
     ranch_daily_benefit: true,
     ranch_check_minutes: 5,

@@ -39,6 +39,24 @@ function place(entry: any) {
   void request('placeDecor', { uid: entry.uid })
 }
 
+function claimGift(entry: any) {
+  if (!entry.slot || !(entry.pendingGifts > 0))
+    return
+  void request('claimDecorReward', { slot: entry.slot })
+}
+
+function recall(entry: any) {
+  if (!entry.slot)
+    return
+  void request('recallDecor', { slot: entry.slot })
+}
+
+function formatDateTime(ms: number) {
+  if (!ms)
+    return '—'
+  return new Date(ms).toLocaleString('zh-CN', { hour12: false })
+}
+
 function toggle(entry: any) {
   if (!entry.uid)
     return
@@ -73,13 +91,21 @@ function toggle(entry: any) {
     </div>
 
     <template v-else>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800">
           <div class="text-xs text-gray-500 dark:text-gray-400">
             已放置装扮
           </div>
           <div class="mt-1 text-2xl text-gray-900 font-bold dark:text-gray-100">
             {{ placed.length }} / {{ decor.limit }}
+          </div>
+        </div>
+        <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800">
+          <div class="text-xs text-gray-500 dark:text-gray-400">
+            待领取闪耀礼包
+          </div>
+          <div class="mt-1 text-2xl font-bold" :class="(decor.pendingGifts ?? 0) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-gray-100'">
+            {{ decor.pendingGifts ?? 0 }}
           </div>
         </div>
         <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800">
@@ -143,27 +169,55 @@ function toggle(entry: any) {
           <article
             v-for="entry in placed"
             :key="`${entry.uid ?? entry.itemId}-${entry.slot}`"
-            class="flex items-center gap-3 rounded-lg border border-emerald-200 bg-white p-3 shadow-sm dark:border-emerald-800/60 dark:bg-gray-800"
+            class="rounded-lg border border-emerald-200 bg-white p-3 shadow-sm dark:border-emerald-800/60 dark:bg-gray-800"
           >
-            <img v-if="entry.image" :src="entry.image" :alt="entry.name" class="h-12 w-12 shrink-0 object-contain">
-            <div v-else class="grid h-12 w-12 shrink-0 place-items-center rounded bg-gray-100 text-gray-400 dark:bg-gray-700">
-              <span class="i-carbon-star" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-sm text-gray-900 font-semibold dark:text-gray-100">
-                {{ entry.name }}
+            <div class="flex items-center gap-3">
+              <img v-if="entry.image" :src="entry.image" :alt="entry.name" class="h-12 w-12 shrink-0 object-contain">
+              <div v-else class="grid h-12 w-12 shrink-0 place-items-center rounded bg-gray-100 text-gray-400 dark:bg-gray-700">
+                <span class="i-carbon-star" />
               </div>
-              <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-                <span class="inline-flex items-center gap-1">
-                  <span class="h-2 w-2 rounded-full" :class="colorClass(entry.colorId)" />
-                  {{ entry.colorName }}·{{ entry.tierName }}
-                </span>
-                <span>成色值 {{ entry.score }}</span>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm text-gray-900 font-semibold dark:text-gray-100">
+                  {{ entry.name }}
+                </div>
+                <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                  <span class="inline-flex items-center gap-1">
+                    <span class="h-2 w-2 rounded-full" :class="colorClass(entry.colorId)" />
+                    {{ entry.colorName }}·{{ entry.tierName }}
+                  </span>
+                  <span>成色值 {{ entry.score }}</span>
+                </div>
+              </div>
+              <span class="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                位置 {{ entry.slot }}
+              </span>
+            </div>
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-2 dark:border-gray-700">
+              <span class="text-xs" :class="(entry.pendingGifts ?? 0) > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'">
+                <template v-if="(entry.pendingGifts ?? 0) > 0">闪耀礼包 ×{{ entry.pendingGifts }} 待领取</template>
+                <template v-else-if="(entry.nextDropAtMs ?? 0) > 0">下次掉落：{{ formatDateTime(entry.nextDropAtMs) }}</template>
+                <template v-else>已放置</template>
+              </span>
+              <div class="flex items-center gap-1.5">
+                <BaseButton
+                  v-if="(entry.pendingGifts ?? 0) > 0"
+                  variant="primary"
+                  size="sm"
+                  :disabled="disabled"
+                  @click="claimGift(entry)"
+                >
+                  领取礼包
+                </BaseButton>
+                <BaseButton
+                  variant="secondary"
+                  size="sm"
+                  :disabled="disabled"
+                  @click="recall(entry)"
+                >
+                  收回
+                </BaseButton>
               </div>
             </div>
-            <span class="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
-              位置 {{ entry.slot }}
-            </span>
           </article>
         </div>
       </section>
@@ -229,7 +283,7 @@ function toggle(entry: any) {
       </section>
 
       <p v-if="placed.length >= decor.limit" class="text-xs text-amber-600 dark:text-amber-400">
-        装扮位已满（{{ decor.limit }} 只）。当前版本支持查看与放置，如需换位请在游戏内收回后再来放置。
+        装扮位已满（{{ decor.limit }} 只）。可以先收回已放置的闪耀动物后再放置新的闪耀成体。
       </p>
     </template>
   </div>
