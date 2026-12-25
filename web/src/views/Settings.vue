@@ -15,6 +15,7 @@ import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
+import HarvestLinkSettings from '@/components/settings/HarvestLinkSettings.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -1860,6 +1861,14 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+
+          <!-- 收获关联（大小号）：大号按小号成熟通知定向偷菜，小号凭服务端证据放行收获 -->
+          <HarvestLinkSettings
+            v-if="currentAccountId"
+            :account-id="currentAccountId"
+            :accounts="accounts"
+            @open-account="selectAccount({ id: $event })"
+          />
 
           <AccountModal
             :show="showModal"

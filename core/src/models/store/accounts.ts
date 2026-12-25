@@ -67,6 +67,12 @@ function normalizeAccount(raw: any): Account {
     };
     const nick = String(source.nick || '').trim();
     if (nick) account.nick = nick;
+    // 收获联动的会话代号与游戏 GID：必须落盘，
+    // 否则账号重启后旧消息仍会被当作「当前本人」的凭据。
+    const sessionGeneration = String(source.sessionGeneration || '').trim();
+    if (sessionGeneration) account.sessionGeneration = sessionGeneration;
+    const gid = String(source.gid || '').trim();
+    if (gid) account.gid = gid;
     return account;
 }
 
@@ -76,7 +82,7 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string }): Acc
     let touchedAccountId = '';
     const source: any = acc || {};
     const cleanAccount: any = {};
-    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick']) {
+    for (const key of ['id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick', 'sessionGeneration', 'gid']) {
         if (source[key] !== undefined) cleanAccount[key] = source[key];
     }
     acc = cleanAccount;

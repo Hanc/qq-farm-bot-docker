@@ -407,6 +407,9 @@ async function loadProto(): Promise<void> {
     types.GetProtectLogsRequest = root.lookupType('gamepb.dogpb.GetProtectLogsRequest');
     types.GetProtectLogsReply = root.lookupType('gamepb.dogpb.GetProtectLogsReply');
     types.NewProtectLogNotify = root.lookupType('gamepb.dogpb.NewProtectLogNotify');
+    for (const name of ['ShareRewardArk', 'ShareRewardArkClickParam']) {
+        types[name] = root.lookupType(`gamepb.activitypb.${name}`);
+    }
 
     // 皮肤
     types.SkinsOwnedRequest = root.lookupType('gamepb.skinpb.SkinsOwnedRequest');

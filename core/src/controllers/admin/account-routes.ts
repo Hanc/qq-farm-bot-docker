@@ -34,6 +34,37 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    // API: 读取收获关联（大小号）
+    // 返回当前账号的角色快照 + 可选作大号的候选账号 id。
+    app.get('/api/accounts/:id/harvest-link', (req: Request, res: Response) => {
+        try {
+            const accountId = resolveAccId(ctx, req.params.id) || String(req.params.id || '');
+            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing account id' });
+            const data = store.getHarvestLinkSettings(accountId);
+            if (!data) return res.status(404).json({ ok: false, error: '账号不存在' });
+            res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
+    // API: 设置 / 解除收获关联（大小号）
+    // body.mainAccountId 传 null 或空串表示解除关联。
+    app.put('/api/accounts/:id/harvest-link', (req: Request, res: Response) => {
+        try {
+            const accountId = resolveAccId(ctx, req.params.id) || String(req.params.id || '');
+            if (!accountId) return res.status(400).json({ ok: false, error: 'Missing account id' });
+            const rawMain = req.body?.mainAccountId;
+            const result = store.setHarvestLink(accountId, rawMain ?? null);
+            if (result?.status) {
+                return res.status(result.status).json({ ok: false, error: result.error || '操作失败' });
+            }
+            res.json({ ok: true, data: result?.data ?? null });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     // API: 更新账号备注（兼容旧接口）
     app.post('/api/account/remark', (req: Request, res: Response) => {
         try {

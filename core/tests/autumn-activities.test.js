@@ -106,9 +106,12 @@ test('happy share obtains the daily award once without any messaging RPC',async(
     assert.equal(result.result.granted_score,'5');
     assert.equal(result.activity.firstShareAwarded,true);
     assert.equal(result.activity.canShare,false);
-    await assert.rejects(h.service.operateAutumnActivity('happy','share'),/已领取/);
-    assert.equal(h.calls.length,1);
+    // 4939b8c8 允许再次调用 share 以重新生成好友分享码（不重复发奖励）
+    const reshare=await h.service.operateAutumnActivity('happy','share');
+    assert.equal(reshare.activity.firstShareAwarded,true);
+    assert.equal(h.calls.length,2);
     assert.equal(h.calls[0].operate_type,'70');
+    assert.equal(h.calls[1].operate_type,'70');
 });
 
 test('second account career draw changes the actual choice and text while retaining day-one rewards',()=>{
@@ -144,7 +147,7 @@ test('captured happy state and both log tabs retain actual earned rewards withou
  assert.equal(state.canClaimDaily,false);assert.equal(state.canShare,false);
  assert.equal(state.milestones[0].state,3);
  assert.deepEqual(state.milestones[0].rewards.map(({id,count})=>({id,count})),[{id:80002,count:1}]);
- for(const action of ['daily','share','milestones'])await assert.rejects(h.service.operateAutumnActivity('happy',action));
+ for(const action of ['daily','milestones'])await assert.rejects(h.service.operateAutumnActivity('happy',action));
  assert.equal(h.calls.length,0);
  for(const [tab,file]of [[1,'000130-send.bin'],[0,'000136-send.bin']]){
   await h.service.operateAutumnActivity('happy','logs',{tab});

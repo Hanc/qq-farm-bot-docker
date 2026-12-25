@@ -6,6 +6,7 @@ import { qingMeiGameplay } from './qingmei'
 import { qixiGameplay } from './qixi'
 import { stellarGameplay } from './stellar'
 import { weatherGameplay } from './weather'
+import { winterWishGameplay } from './winterwish'
 
 const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   yishuhuanfu: { key: 'yishuhuanfu', defaultTab: 'yishuhuanfu', tabs: ['yishuhuanfu'] },
@@ -21,6 +22,7 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   weather: weatherGameplay,
   // 川蜀纪行：页签由 ChuanShuActivityPanel / PetTravelPanel 自己管，这里只做活动目录入口。
   chuanshu: { key: 'chuanshu', defaultTab: 'chuanshu', tabs: ['chuanshu'] },
+  winterwish: winterWishGameplay,
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
@@ -40,6 +42,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qingmei'
   if (activity.detailTarget === 'chuanshu')
     return 'chuanshu'
+  if (activity.detailTarget === 'winterwish')
+    return 'winterwish'
   if (activity.detailTarget)
     return 'stellar'
 
@@ -54,6 +58,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qingmei'
   if (['2026090900', '2026090901'].some(id => activityIds.has(id)))
     return 'charity'
+  if (['2026122200', '2026122201', '2026122202', '2026122204', '2026122205'].some(id => activityIds.has(id)))
+    return 'winterwish'
 
   const name = activity.name.trim()
   if (activity.activityIds.some(id => ['2026122500', '2026122501'].includes(id)) || name.includes('川蜀'))
@@ -66,6 +72,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qingmei'
   if (name.includes('公益小红花'))
     return 'charity'
+  if (name.includes('雪乡围炉') || name.includes('雪乡'))
+    return 'winterwish'
   if (/千星|星砂|星宿|节令/.test(name))
     return 'stellar'
   return null
