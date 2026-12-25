@@ -280,6 +280,18 @@ const ranchFeedStages = [
           </p>
         </section>
 
+        <section class="farm-card rounded-2xl p-4">
+          <h4 class="mb-3 font-bold">
+            雪乡围炉
+          </h4>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <BaseSwitch v-model="settings.automation.winter_wish_auto" label="自动祈愿与领福气奖（仅用免费券）" />
+          </div>
+          <p class="mt-3 text-xs text-[var(--ui-muted)]">
+            单抽消耗 10 张祈愿券、十抽消耗 100 张（优先十连）；每 10 分钟检查一次并自动领有福同享福气值/每日福利，绝不消耗钻石买券或星尘兑换。
+          </p>
+        </section>
+
         <section v-if="showTravel" class="farm-card rounded-2xl p-4">
           <h4 class="mb-3 font-bold">
             川蜀纪行 · 宠物旅行

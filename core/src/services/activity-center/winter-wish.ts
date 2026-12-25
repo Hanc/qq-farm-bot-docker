@@ -17,6 +17,7 @@ const RANDOM_DROP_ACTIVITY_ID = 2026122205;
 const WISH_DO_OPERATE = 106;
 const EXCHANGE_SHOP_OPERATE = 1;
 const TICKET_ITEM_ID = 1056;
+const TICKET_COST_PER_WISH = 10;
 const STARDUST_ITEM_ID = 1055;
 
 let mutationTail: Promise<any> = Promise.resolve();
@@ -154,6 +155,7 @@ function normalizeWish(entry: any, balances: Map<string, string>, pool: any) {
             return { goodsId, name: found?.reward?.name || `祈愿物品 #${goodsId}` };
         }),
         ticketBalance: Number(balances.get(String(TICKET_ITEM_ID)) || '0'),
+        ticketCostPerWish: TICKET_COST_PER_WISH,
         stardustBalance: Number(balances.get(String(STARDUST_ITEM_ID)) || '0'),
         ticketImage: itemDto(TICKET_ITEM_ID).image,
         stardustImage: itemDto(STARDUST_ITEM_ID).image,
@@ -324,9 +326,9 @@ async function getWinterWishActivity() {
     const active = (!startTime || now >= startTime) && (!endTime || now <= endTime);
     const wish: any = normalizeWish(wishEntry, balances, pool);
     wish.actions = {
-        canDraw: active && (wish.dailyLimit <= 0 || wish.dailyWishCount < wish.dailyLimit),
-        canDrawTen: active && wish.ticketBalance >= 10 && (wish.dailyLimit <= 0 || wish.dailyRemaining == null || wish.dailyRemaining >= 10),
-        drawReason: !active ? '活动未开放或已结束' : (wish.dailyLimit > 0 && wish.dailyWishCount >= wish.dailyLimit ? '今日祈愿次数已达上限' : (wish.ticketBalance <= 0 ? '祈愿券不足' : '')),
+        canDraw: active && wish.ticketBalance >= TICKET_COST_PER_WISH && (wish.dailyLimit <= 0 || wish.dailyWishCount < wish.dailyLimit),
+        canDrawTen: active && wish.ticketBalance >= TICKET_COST_PER_WISH * 10 && (wish.dailyLimit <= 0 || wish.dailyRemaining == null || wish.dailyRemaining >= 10),
+        drawReason: !active ? '活动未开放或已结束' : (wish.dailyLimit > 0 && wish.dailyWishCount >= wish.dailyLimit ? '今日祈愿次数已达上限' : (wish.ticketBalance < TICKET_COST_PER_WISH ? `祈愿券不足（单抽需 ${TICKET_COST_PER_WISH} 张）` : '')),
     };
     const shop = normalizeShop(shopEntry, balances);
     const share = normalizeShare(shareEntry);
@@ -361,8 +363,9 @@ async function drawWinterWish(countInput: any) {
         if (before.wish.dailyLimit > 0 && before.wish.dailyWishCount + count > before.wish.dailyLimit) {
             fail('WISH_DAILY_LIMIT', '今日祈愿次数不足');
         }
-        if (before.wish.ticketBalance < count) {
-            fail('WISH_TICKET_NOT_ENOUGH', '祈愿券不足，无法完成祈愿');
+        const requiredTickets = count * TICKET_COST_PER_WISH;
+        if (before.wish.ticketBalance < requiredTickets) {
+            fail('WISH_TICKET_NOT_ENOUGH', `祈愿券不足，本次祈愿需要 ${requiredTickets} 张`);
         }
         const request = types.AutumnOperateRequest.create({
             activity_id: WISH_ACTIVITY_ID,
@@ -461,4 +464,4 @@ function createWinterWishActivityService() {
     };
 }
 
-module.exports = { createWinterWishActivityService };
+module.exports = { createWinterWishActivityService, TICKET_COST_PER_WISH };

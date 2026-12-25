@@ -96,6 +96,7 @@ export interface AutomationConfig {
   qingmei_auto_brew_sell?: boolean
   qingmei_auto_buy_coupon?: boolean
   qingmei_auto_buy_diamond?: boolean
+  winter_wish_auto?: boolean
 }
 
 export interface IntervalsConfig {

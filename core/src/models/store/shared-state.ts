@@ -108,6 +108,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         qingmei_auto_brew_sell: true,
         qingmei_auto_buy_coupon: false,
         qingmei_auto_buy_diamond: false,
+        winter_wish_auto: true,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,

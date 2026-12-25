@@ -101,13 +101,13 @@ const drawDisabledReason = computed(() => {
   if (!data.value.active) return '活动未开放或已结束'
   if (!wish.value) return '祈愿数据不可用'
   if (wish.value.dailyLimit > 0 && wish.value.dailyWishCount >= wish.value.dailyLimit) return '今日祈愿次数已达上限'
-  if (wish.value.ticketBalance <= 0) return '祈愿券不足（商城或分享可获得）'
+  if (Number(wish.value.ticketBalance ?? 0) < 10) return '祈愿券不足 10 张（单抽需 10 张）'
   return ''
 })
 
 const drawTenDisabledReason = computed(() => {
   if (drawDisabledReason.value) return drawDisabledReason.value
-  if (wish.value.ticketBalance < 10) return '祈愿券不足 10 张'
+  if (Number(wish.value.ticketBalance ?? 0) < 100) return '祈愿券不足 100 张（十抽需 100 张）'
   if (wish.value.dailyLimit > 0 && Number(wish.value.dailyRemaining ?? 0) < 10) return '今日剩余祈愿次数不足 10 次'
   return ''
 })
@@ -413,7 +413,7 @@ watch(currentAccountId, () => {
                     @click="drawWish(1)"
                   >
                     <span class="wish-action__label">祈愿 1 次</span>
-                    <span class="wish-action__sub">消耗祈愿券 ×1</span>
+                    <span class="wish-action__sub">消耗祈愿券 ×10</span>
                   </button>
                   <button
                     type="button"
@@ -423,13 +423,13 @@ watch(currentAccountId, () => {
                     @click="drawWish(10)"
                   >
                     <span class="wish-action__label">祈愿 10 次</span>
-                    <span class="wish-action__sub">必得一次特殊祈愿</span>
+                    <span class="wish-action__sub">消耗祈愿券 ×100 · 必得特殊祈愿</span>
                   </button>
                 </div>
                 <p v-if="pending.draw" class="wish-pending">正在进行祈愿，请稍候…</p>
                 <p v-else-if="drawDisabledReason" class="wish-reason">{{ drawDisabledReason }}</p>
                 <p v-else class="wish-rule-tip">
-                  每次祈愿消耗 1 张祈愿券；每累计祈愿 10 次额外赠送 1 次特殊祈愿。未使用的祈愿券活动结束后保留，可下期继续使用。
+                  单抽消耗 10 张祈愿券，十抽消耗 100 张祈愿券；每累计祈愿 10 次额外赠送 1 次特殊祈愿。未使用的祈愿券活动结束后保留，可下期继续使用。
                 </p>
               </div>
             </section>

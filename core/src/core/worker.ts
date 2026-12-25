@@ -24,6 +24,7 @@ const { refreshActivityWindows } = require('../services/activity-windows');
 const { startYishuTimer, stopYishuTimer } = require('../services/yishuhuanfu-auto');
 const { startTravelTimer } = require('../services/travel-auto');
 const { startQingMeiTimer } = require('../services/qingmei-auto');
+const { startWinterWishTimer } = require('../services/winter-wish-auto');
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData } = require('../services/status');
 const { setRecordGoldExpHook } = require('../services/status');
@@ -517,6 +518,7 @@ function startBusinessLoops(): void {
     startYishuTimer(workerScheduler, () => loginReady);
     startTravelTimer(workerScheduler, () => loginReady);
     startQingMeiTimer(workerScheduler, () => loginReady);
+    startWinterWishTimer(workerScheduler, () => loginReady);
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -621,6 +623,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startYishuTimer(workerScheduler, () => loginReady);
             startTravelTimer(workerScheduler, () => loginReady);
             startQingMeiTimer(workerScheduler, () => loginReady);
+            startWinterWishTimer(workerScheduler, () => loginReady);
         }
     }
 
