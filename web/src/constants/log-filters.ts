@@ -14,6 +14,7 @@ export const LOG_MODULES: LogFilterOption[] = [
   { label: '所有模块', value: '' },
   { label: '农场', value: 'farm' },
   { label: '牧场', value: 'ranch' },
+  { label: '餐厅', value: 'restaurant' },
   { label: '任务', value: 'task' },
   { label: '系统', value: 'system' },
 ]
@@ -48,13 +49,14 @@ export const SUBMODULE_BY_TAG: Record<string, string> = {
 export const SUBMODULE_EVENTS: Record<string, string[]> = {
   'farm:land': ['farm_cycle', 'plant_seed', '土地推送通知', '种植种子', '农场循环', '铲除植物', '收获后状态分类'],
   'ranch:friend': ['ranch_cleanFriend', 'ranch_steal', 'ranch_produceFriend', '好友牧场清理', '牧场产物偷取'],
-  'ranch:warehouse': ['ranch_sell', 'ranch_feed', '出售牧场产物', '牧场罐头喂养'],
+  'ranch:warehouse': ['ranch_sell', 'ranch_feed', 'ranch_useItem', '出售牧场产物', '牧场罐头喂养'],
 }
 
 // 一级模块 -> 后端 module 参数（逗号分隔支持多选）；农场需含降级为子模块的 friend/warehouse
 export const PARENT_MODULE_QUERY: Record<string, string> = {
   farm: 'farm,friend,warehouse',
   ranch: 'ranch',
+  restaurant: 'restaurant',
   task: 'task',
   system: 'system',
 }
@@ -115,6 +117,20 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '牧场任务', value: 'ranch_task_claim' },
   { label: '牧场分享礼包', value: 'ranch_daily_share' },
   { label: '牧场每日福利', value: 'ranch_daily_benefit' },
+  { label: '餐厅开张', value: 'restaurant_create' },
+  { label: '餐厅补货', value: 'restaurant_restock' },
+  { label: '更换菜品', value: 'restaurant_replaceDish' },
+  { label: '菜品研发', value: 'restaurant_research' },
+  { label: '菜品试做', value: 'restaurant_trial' },
+  { label: '查看试做配方', value: 'restaurant_revealRecipe' },
+  { label: '雇佣员工', value: 'restaurant_hire' },
+  { label: '清理餐厅垃圾', value: 'restaurant_clean' },
+  { label: '处理餐厅订单', value: 'restaurant_processOrders' },
+  { label: '领取餐厅任务', value: 'restaurant_task_claim' },
+  { label: '派遣偷师', value: 'restaurant_study_dispatch' },
+  { label: '召回偷师', value: 'restaurant_study_recall' },
+  { label: '保存装修布局', value: 'restaurant_layout_save' },
+  { label: '购买餐厅商城商品', value: 'restaurant_mall_buy' },
 ]
 
 export const LOG_LEVELS: LogFilterOption[] = [
@@ -148,6 +164,7 @@ export function getModulePath(log: any): string {
     }
   }
   if (module === 'ranch' || event.startsWith('ranch_') || tag === '牧场') return '牧场'
+  if (module === 'restaurant' || event.startsWith('restaurant_') || tag === '餐厅') return '餐厅'
   if (module === 'task') return '任务'
   if (module === 'system' || tag === '系统' || tag === '错误') return '系统'
   if (module === 'friend') return '农场 / 好友'

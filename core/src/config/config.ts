@@ -49,12 +49,13 @@ interface RuntimeConfig extends SystemConfig {
 // (assets/resources/import/27/270bcfa0…json): { "version": "1.18.1.19", "proto": "20261210" }.
 // 2026-12-13 晚: 微信包 95 的 config.version 已到 1.18.1.20，QQ 与微信同版，升到 1.18.1.20_20261210。
 // 仓库沿用“版本_协议日期”拼法；12-11 构建的 1.18.1.14 + 20261210 已验证与线上一致。
-// 2026-12-25: QQ 与微信统一为 1.18.3.29_20261223（QQEX 12-25 包与微信 99 包）。
-const DEFAULT_CLIENT_VERSION = '1.18.3.29_20261223';
-const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798164000000;
-// 2026-12-25: 微信端 99 包同步到 1.18.3.29_20261223。
-const DEFAULT_WX_CLIENT_VERSION = '1.18.3.29_20261223';
-const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798164000000;
+// 2026-12-28: QQ 与微信升级到 1.19.0.2_20261228（QQ 配置资源 version=1.19.0.2, proto=20261228；
+// 微信缓存 bundle 版本与 QQ settings 一致）；QQ TSDK 同时换到 v3.9.0.1798376485。
+const DEFAULT_CLIENT_VERSION = '1.19.0.2_20261228';
+const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1798397400000;
+// 2026-12-28: 微信端缓存资源同步到 1.19.0.2_20261228。
+const DEFAULT_WX_CLIENT_VERSION = '1.19.0.2_20261228';
+const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1798397400000;
 const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
 
 function resolveClientVersion(savedVersion: unknown, savedUpdatedAt: unknown, platform = 'qq'): { clientVersion: string; clientVersionUpdatedAt: number } {
