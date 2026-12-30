@@ -571,6 +571,7 @@ function startBusinessLoops(): void {
     startTravelTimer(workerScheduler, () => loginReady);
     startQingMeiTimer(workerScheduler, () => loginReady);
     startWinterWishTimer(workerScheduler, () => loginReady);
+    require('../services/restaurant-automation').startRestaurantTimer(workerScheduler, () => loginReady);
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -676,6 +677,14 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startTravelTimer(workerScheduler, () => loginReady);
             startQingMeiTimer(workerScheduler, () => loginReady);
             startWinterWishTimer(workerScheduler, () => loginReady);
+            require('../services/restaurant-automation').startRestaurantTimer(workerScheduler, () => loginReady);
+            if (prevAuto?.restaurant_auto_enabled && nextAuto.restaurant_auto_enabled) {
+                const restaurantAutoChanged = Object.keys(nextAuto).some(key => key.startsWith('restaurant_auto_')
+                    && JSON.stringify(nextAuto[key]) !== JSON.stringify(prevAuto[key]));
+                if (restaurantAutoChanged && nextAuto.restaurant_auto_enabled === true) {
+                    require('../services/restaurant-automation').scheduleRestaurantClaimPass(1000);
+                }
+            }
         }
     }
 
@@ -1049,6 +1058,27 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'operateRestaurant':
                     result = await require('../services/restaurant').operateRestaurant(args[0], args[1] || {});
+                    break;
+                case 'getRestaurantCareer':
+                    result = await require('../services/restaurant/state').getRestaurantCareerLive();
+                    break;
+                case 'getRestaurantBag':
+                    result = await require('../services/restaurant/state').getRestaurantBagLive();
+                    break;
+                case 'getRestaurantTasks':
+                    result = await require('../services/restaurant/state').getRestaurantTasksLive();
+                    break;
+                case 'getRestaurantAutomationReport':
+                    result = await require('../services/restaurant/auto-budget').automationReport();
+                    break;
+                case 'previewRestaurantAutomation':
+                    result = await require('../services/restaurant/auto-budget').automationPreview();
+                    break;
+                case 'reviewRestaurantAutomation':
+                    result = await require('../services/restaurant/auto-budget').automationReport(args[0]);
+                    break;
+                case 'runRestaurantAutomation':
+                    result = await require('../services/restaurant-automation').runRestaurantAutomation(args[0], args[1] || {});
                     break;
                 case 'clearRanchIllustratedNew':
                     result = await require('../services/ranch/book').clearGiantBookNew();

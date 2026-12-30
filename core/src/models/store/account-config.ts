@@ -152,6 +152,8 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
                 (next.automation as any)[k] = normalizeFertilizerLandTypes(v, next.automation.fertilizer_land_types);
             } else if (k.startsWith('ranch_')) {
                 (next.automation as any)[k] = normalizeRanchSetting(k, v);
+            } else if (k.startsWith('restaurant_')) {
+                (next.automation as any)[k] = require('../../config/restaurant-policy').normalizeOption(k, v, (next.automation as any)[k]);
             } else if (k === 'fertilizer_smart_seconds') {
                 (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
             } else if (YISHU_TUNING_KEYS.has(k)) {

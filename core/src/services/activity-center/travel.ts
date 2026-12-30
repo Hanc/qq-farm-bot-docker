@@ -1154,16 +1154,42 @@ function createTravelService(deps: any) {
         if (!Number.isFinite(count) || count < 1 || count > maxCount)
             fail(`购买数量需在 1 ~ ${maxCount} 之间`, 'TRAVEL_INPUT_INVALID');
         return serializeMutation(async () => {
-            const reply = await rpc('BuyGoods', 'BuyGoodsRequest', 'BuyGoodsReply', {
+            const reqType = types.BuyGoodsRequest;
+            if (!reqType) fail('协议类型缺失: BuyGoodsRequest', 'TRAVEL_PROTO_MISSING');
+            const request = reqType.encode(reqType.fromObject({
                 goods_id: Number(goodsId),
                 num: count,
-            });
+            })).finish();
+            const { body, meta } = await sendMsgAsync(TRAVEL_SERVICE, 'BuyGoods', Buffer.from(request));
+            const errorCode = Number(meta?.error_code ?? 0);
+            if (errorCode !== 0) {
+                const detail = String(meta?.error_message || '');
+                fail(`BuyGoods 被服务端拒绝（code=${errorCode}${detail ? ` ${detail}` : ''}）`, 'TRAVEL_REJECTED');
+            }
+            // 官方实网回包为 {1: TravelData}（而非 shoppb.BuyGoodsReply）：error_code=0 即已落账，
+            // 若按 BuyGoodsReply 解码触发 wire type / 越界异常则平稳降级，由后续状态刷新核对库存。
+            try {
+                const replyType = types.BuyGoodsReply;
+                if (replyType && body?.length) {
+                    const reply = replyType.decode(body);
+                    return {
+                        ok: true,
+                        goodsId,
+                        count,
+                        gained: (reply?.get_items || []).map((item: any) => itemDto(item)),
+                        cost: (reply?.cost_items || []).map((item: any) => itemDto(item)),
+                    };
+                }
+            } catch {
+                // 回包结构不匹配时以网关 error_code=0 为准
+            }
             return {
                 ok: true,
                 goodsId,
                 count,
-                gained: (reply?.get_items || []).map((item: any) => itemDto(item)),
-                cost: (reply?.cost_items || []).map((item: any) => itemDto(item)),
+                gained: [],
+                cost: [],
+                decodeFallback: true,
             };
         });
     }

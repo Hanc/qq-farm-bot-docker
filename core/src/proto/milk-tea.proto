@@ -483,7 +483,8 @@ message GrowthFundGroupOfferView {
 }
 
 message GrowthFundPendingGift {
-    int64 gift_id = 1;
+    // 实机日志证实 f12 实际是 string（wire type 2），原先误标为 int64 会触发 invalid wire type 6。
+    string gift_id = 1;
     int64 sender_gid = 2;
     string sender_name = 3;
     string sender_avatar_url = 4;

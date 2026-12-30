@@ -9,6 +9,7 @@ import api from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
 import RemarkModal from '@/components/RemarkModal.vue'
 import BrandMark from '@/components/ui/BrandMark.vue'
+import GameIcon from '@/components/GameIcon.vue'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getSpaceMenu, spaceOfMeta } from '@/router/menu'
@@ -306,6 +307,8 @@ const currentSpace = computed(() => spaceOfMeta(route.meta))
 const spaceLabel = computed(() => currentSpace.value === 'ranch' ? '牧场' : currentSpace.value === 'restaurant' ? '餐厅' : '农场')
 const navItems = computed(() => {
   return getSpaceMenu(currentSpace.value)
+    // 活动聚合页由移动端底栏「活动」进入；桌面侧栏保留「开业大吉」「爆单计划」独立入口。
+    .filter(item => currentSpace.value !== 'restaurant' || String(item.meta?.restaurantSection || '') !== 'activity')
     .map(item => ({
       path: item.path ? `/${item.path}` : '/',
       label: item.label,
@@ -642,7 +645,7 @@ async function copyToken() {
             :data-nav="item.path"
             :aria-label="isSidebarCollapsed ? item.label : undefined"
           >
-            <span class="nav-icon" :class="item.icon" />
+            <GameIcon :icon="item.icon" class="nav-icon" />
             <span v-show="!isSidebarCollapsed" class="font-body">{{ item.label }}</span>
           </router-link>
         </template>

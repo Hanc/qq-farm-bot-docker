@@ -12,6 +12,7 @@ function error(code: string, message: string): Error {
 
 const ROUTES: Record<string, [string, string, string, string]> = {
     create: ['restaurantpb.RestaurantService', 'CreateRestaurant', 'RestaurantCreateRestaurantRequest', 'RestaurantCreateRestaurantReply'],
+    rename: ['restaurantpb.RestaurantService', 'RenameRestaurant', 'RestaurantRenameRestaurantRequest', 'RestaurantRenameRestaurantReply'],
     get: ['restaurantpb.RestaurantService', 'GetRestaurant', 'RestaurantGetRestaurantRequest', 'RestaurantGetRestaurantReply'],
     recipeAll: ['restaurantpb.RestaurantRecipeService', 'GetAllRecipeProgress', 'RestaurantGetAllRecipeProgressRequest', 'RestaurantRecipeProgressOverview'],
     recipeViewed: ['restaurantpb.RestaurantRecipeService', 'MarkRecipeViewed', 'RestaurantMarkRecipeViewedRequest', 'RestaurantMarkRecipeViewedReply'],
@@ -27,6 +28,11 @@ const ROUTES: Record<string, [string, string, string, string]> = {
     candidates: ['restaurantpb.RestaurantStaffService', 'GetStaffCandidates', 'RestaurantGetStaffCandidatesRequest', 'RestaurantGetStaffCandidatesResponse'],
     records: ['restaurantpb.RestaurantStaffService', 'GetEmploymentRecords', 'RestaurantGetEmploymentRecordsRequest', 'RestaurantGetEmploymentRecordsResponse'],
     hire: ['restaurantpb.RestaurantStaffService', 'HireStaff', 'RestaurantHireStaffRequest', 'RestaurantHireStaffResponse'],
+    previewDismissStaff: ['restaurantpb.RestaurantStaffService', 'PreviewDismissStaff', 'RestaurantPreviewDismissStaffRequest', 'RestaurantPreviewDismissStaffResponse'],
+    dismissStaff: ['restaurantpb.RestaurantStaffService', 'DismissStaff', 'RestaurantDismissStaffRequest', 'RestaurantDismissStaffResponse'],
+    previewResignEmployment: ['restaurantpb.RestaurantStaffService', 'PreviewResignEmployment', 'RestaurantPreviewResignEmploymentRequest', 'RestaurantPreviewResignEmploymentResponse'],
+    resignEmployment: ['restaurantpb.RestaurantStaffService', 'ResignEmployment', 'RestaurantResignEmploymentRequest', 'RestaurantResignEmploymentResponse'],
+    claimWage: ['restaurantpb.RestaurantStaffService', 'ClaimWage', 'RestaurantClaimWageRequest', 'RestaurantClaimWageResponse'],
     decorRewards: ['restaurantpb.RestaurantBuildService', 'GetDecorLevelRewards', 'RestaurantGetDecorLevelRewardsRequest', 'RestaurantGetDecorLevelRewardsReply'],
     hostLearners: ['restaurantpb.RestaurantStudyService', 'GetHostLearners', 'RestaurantGetHostLearnersRequest', 'RestaurantGetHostLearnersReply'],
     studyCandidates: ['restaurantpb.RestaurantStudyService', 'GetStudyCandidates', 'RestaurantGetStudyCandidatesRequest', 'RestaurantGetStudyCandidatesReply'],
@@ -35,6 +41,10 @@ const ROUTES: Record<string, [string, string, string, string]> = {
     studyDispatches: ['restaurantpb.RestaurantStudyService', 'GetStudyDispatches', 'RestaurantGetStudyDispatchesRequest', 'RestaurantGetStudyDispatchesReply'],
     visitorView: ['restaurantpb.RestaurantService', 'GetRestaurantVisitorView', 'RestaurantGetRestaurantVisitorViewRequest', 'RestaurantGetRestaurantVisitorViewReply'],
     cleanTrash: ['restaurantpb.RestaurantSocialService', 'CleanTrash', 'RestaurantCleanTrashRequest', 'RestaurantCleanTrashReply'],
+    cleanSocialItems: ['restaurantpb.RestaurantSocialService', 'CleanSocialItems', 'RestaurantCleanSocialItemsRequest', 'RestaurantCleanSocialItemsReply'],
+    trustCheckStart: ['restaurantpb.RestaurantSocialService', 'TrustCheckStart', 'RestaurantTrustCheckStartRequest', 'RestaurantTrustCheckStartReply'],
+    trustCheckDecide: ['restaurantpb.RestaurantSocialService', 'TrustCheckDecide', 'RestaurantTrustCheckDecideRequest', 'RestaurantTrustCheckDecideReply'],
+    trustCheckMarkViewed: ['restaurantpb.RestaurantSocialService', 'TrustCheckMarkViewed', 'RestaurantTrustCheckMarkViewedRequest', 'RestaurantTrustCheckMarkViewedReply'],
     buildInventory: ['restaurantpb.RestaurantBuildService', 'GetBuildInventory', 'RestaurantGetBuildInventoryRequest', 'RestaurantGetBuildInventoryReply'],
     furnitureLimits: ['restaurantpb.RestaurantBuildService', 'GetFurnitureLimits', 'RestaurantGetFurnitureLimitsRequest', 'RestaurantGetFurnitureLimitsReply'],
     previewLayout: ['restaurantpb.RestaurantBuildService', 'PreviewSaveLayout', 'RestaurantPreviewSaveLayoutRequest', 'RestaurantPreviewSaveLayoutReply'],
@@ -43,13 +53,32 @@ const ROUTES: Record<string, [string, string, string, string]> = {
     claimTask: ['taskpb.TaskService', 'ClaimTaskReward', 'ClaimTaskRewardRequest', 'ClaimTaskRewardReply'],
     bag: ['itempb.ItemService', 'GetBag', 'RestaurantGetBagRequest', 'RestaurantGetBagReply'],
     bagTabs: ['itempb.ItemService', 'GetBagTab', 'RestaurantGetBagTabRequest', 'RestaurantGetBagTabReply'],
+    fullBag: ['itempb.ItemService', 'Bag', 'BagRequest', 'BagReply'],
+    useItem: ['itempb.ItemService', 'Use', 'UseRequest', 'UseReply'],
+    claimDailyReward: ['taskpb.TaskService', 'ClaimDailyReward', 'ClaimDailyRewardRequest', 'ClaimDailyRewardReply'],
     enterFriend: ['visitpb.VisitService', 'EnterScene', 'RestaurantEnterSceneRequest', 'RestaurantEnterSceneReply'],
     leaveFriend: ['visitpb.VisitService', 'LeaveScene', 'RestaurantLeaveSceneRequest', 'RestaurantLeaveSceneReply'],
     mallProfiles: ['mallpb.MallService', 'GetMallProfiles', 'GetMallProfilesRequest', 'GetMallProfilesReply'],
     mallList: ['mallpb.MallService', 'GetMallListBySlotType', 'GetMallListBySlotTypeRequest', 'GetMallListBySlotTypeResponse'],
     mallBuy: ['mallpb.MallService', 'Purchase', 'PurchaseRequest', 'PurchaseResponse'],
+    // ranchpb.ReportShareRequest 与官方 gamepb.sharepb.ReportShareRequest 线格式一致（share_id/params/channel/doc_id）。
+    reportShare: ['sharepb.ShareService', 'ReportShare', 'RanchReportShareRequest', 'RanchReportShareReply'],
     activityList: ['activitypb.ActivityService', 'List', 'ActivityListRequest', 'ActivityListReply'],
     activityOperate: ['activitypb.ActivityService', 'Operate', 'RestaurantActivityOperateRequest', 'ActivityOperateReply'],
+};
+
+const ROUTE_EXPECTED_ERROR_CODES: Record<string, readonly number[]> = {
+    buildInventory: [1054428],
+    furnitureLimits: [1054428],
+    decorRewards: [1054428],
+    employOverview: [1054347],
+    candidates: [1054347],
+    records: [1054347],
+    studyDispatches: [1054101, 1000020],
+    hostLearners: [1054101, 1000020],
+    studyCandidates: [1054101, 1000020],
+    dispatchStudy: [1054101, 1000020],
+    enterFriend: [1000020],
 };
 
 async function rpc(route: string, input: any = {}, writing = false): Promise<any> {
@@ -61,9 +90,11 @@ async function rpc(route: string, input: any = {}, writing = false): Promise<any
     if (!requestType || !replyType) throw error('RESTAURANT_PROTO_MISSING', `餐厅协议类型缺失：${method}`);
     const body = requestType.encode(requestType.fromObject(input)).finish();
     const context = getAmbientSendContext();
+    const expectedErrorCodes = ROUTE_EXPECTED_ERROR_CODES[route];
     const reply = await network.sendMsgAsync(`gamepb.${service}`, method, body, {
         beforeSend: () => context?.check(`gamepb.${service}`, method) || null,
         onSent: () => { if (writing) context?.onSent(`gamepb.${service}`, method); },
+        ...(expectedErrorCodes ? { expectedErrorCodes } : {}),
     });
     return replyType.decode(reply.body);
 }
