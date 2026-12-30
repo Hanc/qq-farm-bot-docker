@@ -128,3 +128,64 @@ test('travel.buyTravelFood 在网关 error_code=0 且回包非 BuyGoodsReply 结
     assert.equal(result.count, 1);
     assert.equal(result.decodeFallback, true);
 });
+
+test('runRestaurantAutomation 将整轮合并在单次 transport.inScene 内并抑制紧随的重复领取', async () => {
+    const autoPath = require.resolve('../dist/services/restaurant-automation');
+    const transportPath = require.resolve('../dist/services/restaurant/transport');
+    const restaurantPath = require.resolve('../dist/services/restaurant');
+    const storePath = require.resolve('../dist/models/store');
+    const networkPath = require.resolve('../dist/utils/network');
+    const saved = {
+        transport: require.cache[transportPath],
+        restaurant: require.cache[restaurantPath],
+        store: require.cache[storePath],
+        network: require.cache[networkPath],
+    };
+    let inSceneDepth = 0;
+    let sceneEnters = 0;
+    try {
+        require.cache[transportPath] = {
+            id: transportPath, filename: transportPath, loaded: true,
+            exports: {
+                inScene: async (fn) => {
+                    if (inSceneDepth === 0) sceneEnters++;
+                    inSceneDepth++;
+                    try { return await fn(); } finally { inSceneDepth--; }
+                },
+                rpc: async () => ({}),
+            },
+        };
+        require.cache[restaurantPath] = {
+            id: restaurantPath, filename: restaurantPath, loaded: true,
+            exports: {
+                getRestaurantState: async () => ({ exists: true, info: { level: 1 }, social: { trashes: [], socialItems: [] }, bag: { items: [] } }),
+                operateRestaurant: async () => ({ completed: 0 }),
+            },
+        };
+        const auto = { restaurant_auto_enabled: true, restaurant_auto_task: true, restaurant_auto_activity_claim: false, restaurant_auto_mall_daily_welfare: false, restaurant_auto_mall_opening_share: false };
+        require.cache[storePath] = {
+            id: storePath, filename: storePath, loaded: true,
+            exports: { getAutomation: () => auto },
+        };
+        require.cache[networkPath] = {
+            id: networkPath, filename: networkPath, loaded: true,
+            exports: { getWs: () => ({}), getUserState: () => ({ gid: 12345 }), networkEvents: { on() {} } },
+        };
+        delete require.cache[autoPath];
+        const { runRestaurantAutomation, runRestaurantClaimPass, scheduleRestaurantClaimPass, startRestaurantTimer } = require(autoPath);
+        await runRestaurantAutomation();
+        assert.equal(sceneEnters, 1, '整轮自动化应仅执行一次外层进场合并场景切换');
+        scheduleRestaurantClaimPass(0);
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assert.equal(sceneEnters, 1, '刚跑完一整轮后 scheduleRestaurantClaimPass 应受冷却抑制不立即重跑');
+        startRestaurantTimer({ clear() {}, has() { return false; } }, () => false);
+        await runRestaurantClaimPass();
+        assert.equal(sceneEnters, 2, '轻量领取轮次也应合并在单次外层进场内');
+    } finally {
+        if (saved.transport) require.cache[transportPath] = saved.transport; else delete require.cache[transportPath];
+        if (saved.restaurant) require.cache[restaurantPath] = saved.restaurant; else delete require.cache[restaurantPath];
+        if (saved.store) require.cache[storePath] = saved.store; else delete require.cache[storePath];
+        if (saved.network) require.cache[networkPath] = saved.network; else delete require.cache[networkPath];
+        delete require.cache[autoPath];
+    }
+});

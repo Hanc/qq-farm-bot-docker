@@ -22,7 +22,7 @@ import { useToastStore } from '@/stores/toast'
 const accountStore = useAccountStore()
 const settingStore = useSettingStore()
 const toast = useToastStore()
-const { currentAccountId } = storeToRefs(accountStore)
+const { currentAccountId, accounts } = storeToRefs(accountStore)
 const { currentAccountConnected: connected } = storeToRefs(useStatusStore())
 const { settings, loading: settingsLoading, loadedAccountId } = storeToRefs(settingStore)
 
@@ -154,7 +154,103 @@ const limitedFields = ['restaurant_auto_buy_takeout_limited_diamond_count'] as c
 const shifts = [6, 12, 24].map(value => ({ label: `${value} 小时`, value }))
 const saving = ref(false)
 const running = ref(false)
-const busy = computed(() => saving.value || running.value)
+const syncingAll = ref(false)
+const busy = computed(() => saving.value || running.value || syncingAll.value)
+
+const ALL_SWITCH_KEYS = GROUPS.flatMap(g => g.items.map(([k]) => k))
+const COST_OR_RISKY_KEYS = new Set([
+  'restaurant_auto_buy_takeout_voucher',
+  'restaurant_auto_buy_takeout_diamond',
+  'restaurant_auto_buy_takeout_limited_voucher',
+  'restaurant_auto_buy_takeout_limited_diamond',
+  'restaurant_auto_reveal_hint',
+  'restaurant_auto_place_items',
+])
+const SAFE_SWITCH_KEYS = ALL_SWITCH_KEYS.filter(k => !COST_OR_RISKY_KEYS.has(k))
+
+function enableAllSafe() {
+  automation.value.restaurant_auto_enabled = true
+  for (const key of SAFE_SWITCH_KEYS)
+    automation.value[key] = true
+  if (!Array.isArray(automation.value.restaurant_hire_roles) || !automation.value.restaurant_hire_roles.length)
+    automation.value.restaurant_hire_roles = [1, 2, 3]
+  toast.info('已开启推荐自动化开关（不含消费与丢垃圾），请保存或同步到全部账号')
+}
+
+function enableAllWithSpend() {
+  automation.value.restaurant_auto_enabled = true
+  for (const key of ALL_SWITCH_KEYS)
+    automation.value[key] = true
+  if (!Array.isArray(automation.value.restaurant_hire_roles) || !automation.value.restaurant_hire_roles.length)
+    automation.value.restaurant_hire_roles = [1, 2, 3]
+  toast.warning('已开启全部开关（含花钻石/厨神券/看提示/丢垃圾），请核对预算后再保存')
+}
+
+function disableAll() {
+  automation.value.restaurant_auto_enabled = false
+  for (const key of ALL_SWITCH_KEYS)
+    automation.value[key] = false
+  toast.info('已关闭全部餐厅自动化开关，请保存或同步到全部账号')
+}
+
+function allRestaurantFields(): Record<string, any> {
+  return JSON.parse(JSON.stringify(
+    Object.fromEntries(Object.entries(automation.value).filter(([key]) => key.startsWith('restaurant_'))),
+  ))
+}
+
+async function syncAllAccounts() {
+  const list = accounts.value || []
+  if (!ready.value || busy.value || !list.length)
+    return
+  if (validation.value) {
+    toast.error(validation.value)
+    return
+  }
+  syncingAll.value = true
+  error.value = ''
+  const payload = allRestaurantFields()
+  const activeId = currentAccountId.value
+  let okCount = 0
+  let failCount = 0
+  let activePending = false
+  try {
+    for (const acc of list) {
+      const id = String(acc.id)
+      try {
+        if (id === activeId) {
+          const result = await settingStore.saveSettings(id, { automation: payload })
+          if (!result.ok && !result.saved)
+            throw new Error(result.error || '保存失败')
+          syncFromStore()
+          revision.value++
+          activePending = !result.ok
+        }
+        else {
+          const res = await api.post('/api/settings/save', { automation: payload }, {
+            headers: { 'x-account-id': id },
+            timeout: 15000,
+          })
+          if (!res.data?.ok && !res.data?.saved)
+            throw new Error(res.data?.error || '保存失败')
+        }
+        drafts.delete(id)
+        okCount++
+      }
+      catch {
+        failCount++
+      }
+    }
+    pendingSave.value = activePending
+    if (failCount === 0)
+      toast.success(`已将当前餐厅策略同步到 ${okCount}/${list.length} 个账号`)
+    else
+      toast.warning(`同步完成：成功 ${okCount} 个，失败 ${failCount} 个（共 ${list.length} 个）`)
+  }
+  finally {
+    syncingAll.value = false
+  }
+}
 const error = ref('')
 const pendingSave = ref(false)
 const revision = ref(0)
@@ -363,13 +459,35 @@ async function manualAction(action: string) {
           间隔 1–60 分钟，默认 30 分钟。每日上限 0 表示不限，按账号时区重置。
           立即执行沿用已保存的开关和预算，手动单项操作不计入预算。
         </p>
-        <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <BaseButton variant="secondary" size="sm" :loading="running" :disabled="busy || dirty || pendingSave || !connected || !automation.restaurant_auto_enabled" @click="runAutomation">
-            立即执行一轮自动化
-          </BaseButton>
-          <BaseButton variant="primary" size="sm" :loading="saving" :disabled="busy || !dirty || !!validation" @click="save">
-            保存餐厅策略
-          </BaseButton>
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <BaseButton variant="secondary" size="sm" :disabled="busy" @click="enableAllSafe">
+              一键全开（推荐）
+            </BaseButton>
+            <BaseButton variant="secondary" size="sm" :disabled="busy" @click="enableAllWithSpend">
+              一键全开（含消费）
+            </BaseButton>
+            <BaseButton variant="secondary" size="sm" :disabled="busy" @click="disableAll">
+              一键全关
+            </BaseButton>
+            <BaseButton
+              variant="secondary"
+              size="sm"
+              :loading="syncingAll"
+              :disabled="busy || !!validation || !accounts.length"
+              @click="syncAllAccounts"
+            >
+              同步到全部账号 ({{ accounts.length }})
+            </BaseButton>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <BaseButton variant="secondary" size="sm" :loading="running" :disabled="busy || dirty || pendingSave || !connected || !automation.restaurant_auto_enabled" @click="runAutomation">
+              立即执行一轮自动化
+            </BaseButton>
+            <BaseButton variant="primary" size="sm" :loading="saving" :disabled="busy || !dirty || !!validation" @click="save">
+              保存餐厅策略
+            </BaseButton>
+          </div>
         </div>
       </SettingsSection>
 

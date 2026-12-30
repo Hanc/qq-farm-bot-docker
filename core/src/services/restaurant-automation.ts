@@ -483,11 +483,13 @@ async function runRestaurantClaimPass(): Promise<any> {
                 logErrorOnce(`claim:${errorSignature(cause)}`, event, `餐厅自动领取「${label}」失败：${cause?.message || cause}`);
             }
         };
-        await execute('每日礼包与任务 / 成长任务', 'restaurant_auto_task', auto.restaurant_auto_task === true, claimTasksAndActives);
-        await execute('餐厅活动已完成内容', 'restaurant_auto_activity', auto.restaurant_auto_activity_claim === true, claimActivityRewards);
-        await execute('商城每日福利 / 开业分享', 'restaurant_auto_mall_free',
-            mallFreeSwitch(auto, 'restaurant_auto_mall_daily_welfare') || mallFreeSwitch(auto, 'restaurant_auto_mall_opening_share'),
-            () => claimMallFreeBenefits(auto));
+        await require('./restaurant/transport').inScene(async () => {
+            await execute('每日礼包与任务 / 成长任务', 'restaurant_auto_task', auto.restaurant_auto_task === true, claimTasksAndActives);
+            await execute('餐厅活动已完成内容', 'restaurant_auto_activity', auto.restaurant_auto_activity_claim === true, claimActivityRewards);
+            await execute('商城每日福利 / 开业分享', 'restaurant_auto_mall_free',
+                mallFreeSwitch(auto, 'restaurant_auto_mall_daily_welfare') || mallFreeSwitch(auto, 'restaurant_auto_mall_opening_share'),
+                () => claimMallFreeBenefits(auto));
+        });
         // 无可领奖励时完全不写日志，避免任务通知每几十秒刷屏。
         if (claimed > 0) {
             logEvent('restaurant_auto_task', `餐厅自动领取完成：${details.join('；')}`, 'ok', { claimed });
@@ -607,93 +609,99 @@ async function runRestaurantAutomation(_automation?: any, _options: { manual?: b
             }
         };
 
-        let snapshot: any;
-        try {
-            snapshot = await getState('overview');
-        } catch (cause: any) {
-            const detail = String(cause?.message || cause || '读取失败');
-            logErrorOnce(`snapshot:${errorSignature(cause)}`, 'restaurant_auto', `餐厅自动化读取快照失败：${detail}`);
-            return { ok: false, error: detail, changedSteps, quietSteps, failedSteps: failedSteps + 1 };
-        }
-        if (!snapshot?.exists) {
-            skipOnce('not_created', '餐厅尚未创建，餐厅自动化跳过本轮');
-            return { skipped: 'not_created', changedSteps, quietSteps, failedSteps, skippedSteps };
-        }
+        const { inScene } = require('./restaurant/transport');
+        lastClaimPassAt = Date.now();
+        return await inScene(async () => {
+            let snapshot: any;
+            try {
+                snapshot = await getState('overview');
+            } catch (cause: any) {
+                const detail = String(cause?.message || cause || '读取失败');
+                logErrorOnce(`snapshot:${errorSignature(cause)}`, 'restaurant_auto', `餐厅自动化读取快照失败：${detail}`);
+                return { ok: false, error: detail, changedSteps, quietSteps, failedSteps: failedSteps + 1 };
+            }
+            if (!snapshot?.exists) {
+                skipOnce('not_created', '餐厅尚未创建，餐厅自动化跳过本轮');
+                return { skipped: 'not_created', changedSteps, quietSteps, failedSteps, skippedSteps };
+            }
 
-        const guard = makeGuard(auto, snapshot);
-        await runStep('自动领取每日礼包与任务 / 成长任务', 'restaurant_auto_task', auto.restaurant_auto_task === true, async () => {
-            const r = await claimTasksAndActives();
-            return r.count > 0 ? keep(r.detail) : quiet(r.detail);
-        });
-
-        await runStep('自动领取餐厅活动已完成内容', 'restaurant_auto_activity', auto.restaurant_auto_activity_claim === true, async () => {
-            const r = await claimActivityRewards();
-            return r.count > 0 ? keep(r.detail) : quiet(r.detail);
-        });
-
-        await runStep('自动领取商城每日福利 / 开业分享', 'restaurant_auto_mall_free',
-            mallFreeSwitch(auto, 'restaurant_auto_mall_daily_welfare') || mallFreeSwitch(auto, 'restaurant_auto_mall_opening_share'),
-            async () => {
-                const r = await claimMallFreeBenefits(auto);
+            const guard = makeGuard(auto, snapshot);
+            await runStep('自动领取每日礼包与任务 / 成长任务', 'restaurant_auto_task', auto.restaurant_auto_task === true, async () => {
+                const r = await claimTasksAndActives();
                 return r.count > 0 ? keep(r.detail) : quiet(r.detail);
             });
 
-        const buyTargets = takeoutBuyOptions(auto);
-        await runStep('自动购买商城外卖与限时商品', 'restaurant_auto_buy_takeout', buyTargets.length > 0,
-            () => autoBuyTakeout(auto, guard, snapshot));
-
-        await runStep('选菜与补货', 'restaurant_auto_restock', auto.restaurant_auto_select_dish === true || auto.restaurant_auto_restock === true,
-            () => runKitchen(snapshot, auto, guard));
-
-        await runStep('自动打扫餐厅垃圾', 'restaurant_auto_clean_trash', auto.restaurant_auto_clean_trash === true, async () => {
-            const trashes = snapshot.social?.trashes || [];
-            if (!trashes.length) return quiet('自家没有待清理垃圾');
-            const r = await operateRestaurant('cleanTrash', { gid: '' });
-            return keep(`清理 ${r?.completed || trashes.length} 处垃圾`);
-        });
-
-        await runStep('自动清理好友社交物品', 'restaurant_auto_clean_social', auto.restaurant_auto_clean_social_items === true, async () => {
-            const items = snapshot.social?.socialItems || [];
-            if (!items.length) return quiet('没有待清理的社交物品');
-            const r = await operateRestaurant('cleanSocialItems', {});
-            return keep(`清理 ${r?.completed || items.length} 件社交物品`);
-        });
-
-        await runStep('仓库有外卖道具时自动使用', 'restaurant_auto_use_items', auto.restaurant_auto_use_items === true,
-            () => autoUseTakeoutItems(snapshot));
-
-        await runStep('仓库有餐厅装饰道具时自动摆放', 'restaurant_auto_use_decor', auto.restaurant_auto_use_decor === true,
-            () => autoUseDecorItems(snapshot));
-
-        await runStep('菜谱试配和研发', 'restaurant_auto_research', auto.restaurant_auto_research_recipe === true,
-            () => require('./restaurant/auto-recipes').autoResearchRecipes(snapshot, auto, guard, operateRestaurant));
-        await runStep('领取兼职工资', 'restaurant_auto_claim_reward', auto.restaurant_auto_claim_reward === true,
-            () => autoClaimWage(guard));
-        await runStep('按空岗雇佣员工', 'restaurant_auto_hire', auto.restaurant_auto_hire === true,
-            () => autoHire(auto, guard));
-        let recalled = false;
-        await runStep('召回已完成偷师', 'restaurant_auto_recall_study', auto.restaurant_auto_recall_study === true, async () => {
-            const result = await runRecall(snapshot, auto);
-            recalled = result.changed;
-            return result;
-        });
-        await runStep('好友餐厅巡查', 'restaurant_auto_patrol',
-            auto.restaurant_auto_patrol === true || auto.restaurant_auto_mooch === true || auto.restaurant_auto_place_items === true,
-            () => runFriendPatrol(snapshot, auto));
-        await runStep('派遣偷师', 'restaurant_auto_study',
-            auto.restaurant_auto_study === true && Date.now() - lastStudyAttemptAt >= STUDY_ATTEMPT_COOLDOWN_MS,
-            async () => {
-                // Recall changes both available seats and recipe proficiency.
-                const studyState = recalled ? await getState('recipes') : snapshot;
-                if (!studyState?.exists) return quiet('偷师进度未确认');
-                return runStudy(studyState, auto, guard, () => { lastStudyAttemptAt = Date.now(); });
+            await runStep('自动领取餐厅活动已完成内容', 'restaurant_auto_activity', auto.restaurant_auto_activity_claim === true, async () => {
+                const r = await claimActivityRewards();
+                return r.count > 0 ? keep(r.detail) : quiet(r.detail);
             });
 
-        const summary = `餐厅自动化本轮结束：执行 ${changedSteps} 项，无变化 ${quietSteps} 项，失败 ${failedSteps} 项，跳过 ${skippedSteps} 项`;
-        guard.finish([summary, ...problems].join('；'));
-        logEvent('restaurant_auto', summary, failedSteps ? 'error' : 'ok',
-            { completed: changedSteps, quiet: quietSteps, failed: failedSteps, skipped: skippedSteps });
-        return { ok: failedSteps === 0, completed: changedSteps, quiet: quietSteps, failed: failedSteps, skipped: skippedSteps, fetchedAt: Date.now() };
+            await runStep('自动领取商城每日福利 / 开业分享', 'restaurant_auto_mall_free',
+                mallFreeSwitch(auto, 'restaurant_auto_mall_daily_welfare') || mallFreeSwitch(auto, 'restaurant_auto_mall_opening_share'),
+                async () => {
+                    const r = await claimMallFreeBenefits(auto);
+                    return r.count > 0 ? keep(r.detail) : quiet(r.detail);
+                });
+
+            const buyTargets = takeoutBuyOptions(auto);
+            await runStep('自动购买商城外卖与限时商品', 'restaurant_auto_buy_takeout', buyTargets.length > 0,
+                () => autoBuyTakeout(auto, guard, snapshot));
+
+            await runStep('选菜与补货', 'restaurant_auto_restock', auto.restaurant_auto_select_dish === true || auto.restaurant_auto_restock === true,
+                () => runKitchen(snapshot, auto, guard));
+
+            await runStep('自动打扫餐厅垃圾', 'restaurant_auto_clean_trash', auto.restaurant_auto_clean_trash === true, async () => {
+                const trashes = snapshot.social?.trashes || [];
+                if (!trashes.length) return quiet('自家没有待清理垃圾');
+                const r = await operateRestaurant('cleanTrash', { gid: '' });
+                return keep(`清理 ${r?.completed || trashes.length} 处垃圾`);
+            });
+
+            await runStep('自动清理好友社交物品', 'restaurant_auto_clean_social', auto.restaurant_auto_clean_social_items === true, async () => {
+                const items = snapshot.social?.socialItems || [];
+                if (!items.length) return quiet('没有待清理的社交物品');
+                const r = await operateRestaurant('cleanSocialItems', {});
+                return keep(`清理 ${r?.completed || items.length} 件社交物品`);
+            });
+
+            await runStep('仓库有外卖道具时自动使用', 'restaurant_auto_use_items', auto.restaurant_auto_use_items === true,
+                () => autoUseTakeoutItems(snapshot));
+
+            await runStep('仓库有餐厅装饰道具时自动摆放', 'restaurant_auto_use_decor', auto.restaurant_auto_use_decor === true,
+                () => autoUseDecorItems(snapshot));
+
+            await runStep('菜谱试配和研发', 'restaurant_auto_research', auto.restaurant_auto_research_recipe === true,
+                () => require('./restaurant/auto-recipes').autoResearchRecipes(snapshot, auto, guard, operateRestaurant));
+            await runStep('领取兼职工资', 'restaurant_auto_claim_reward', auto.restaurant_auto_claim_reward === true,
+                () => autoClaimWage(guard));
+            await runStep('按空岗雇佣员工', 'restaurant_auto_hire', auto.restaurant_auto_hire === true,
+                () => autoHire(auto, guard));
+            let recalled = false;
+            await runStep('召回已完成偷师', 'restaurant_auto_recall_study', auto.restaurant_auto_recall_study === true, async () => {
+                const result = await runRecall(snapshot, auto);
+                recalled = result.changed;
+                return result;
+            });
+            await runStep('好友餐厅巡查', 'restaurant_auto_patrol',
+                auto.restaurant_auto_patrol === true || auto.restaurant_auto_mooch === true || auto.restaurant_auto_place_items === true,
+                () => runFriendPatrol(snapshot, auto));
+            await runStep('派遣偷师', 'restaurant_auto_study',
+                auto.restaurant_auto_study === true && Date.now() - lastStudyAttemptAt >= STUDY_ATTEMPT_COOLDOWN_MS,
+                async () => {
+                    // Recall changes both available seats and recipe proficiency.
+                    const studyState = recalled ? await getState('recipes') : snapshot;
+                    if (!studyState?.exists) return quiet('偷师进度未确认');
+                    return runStudy(studyState, auto, guard, () => { lastStudyAttemptAt = Date.now(); });
+                });
+
+            const summary = `餐厅自动化本轮结束：执行 ${changedSteps} 项，无变化 ${quietSteps} 项，失败 ${failedSteps} 项，跳过 ${skippedSteps} 项`;
+            guard.finish([summary, ...problems].join('；'));
+            logEvent('restaurant_auto', summary, failedSteps ? 'error' : 'ok',
+                { completed: changedSteps, quiet: quietSteps, failed: failedSteps, skipped: skippedSteps });
+            return { ok: failedSteps === 0, completed: changedSteps, quiet: quietSteps, failed: failedSteps, skipped: skippedSteps, fetchedAt: Date.now() };
+        }).finally(() => {
+            lastClaimPassAt = Date.now();
+        });
     });
 }
 
