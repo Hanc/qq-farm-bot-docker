@@ -1,4 +1,7 @@
-export {};
+import { FarmCare } from './care';
+const care = new FarmCare((message, warning) => {
+    (warning ? logWarn : log)('巡田', message, {module:'farm', event:'日常自检', result:warning?'warn':'ok'});
+});
 /**
  * 农场循环调度 - 循环管理、可变状态
  */
@@ -172,7 +175,8 @@ async function checkFarm(): Promise<boolean> {
         isFirstFarmCheck = false;
         return !!(result && result.hadWork);
     } catch (err: any) {
-        logWarn('巡田', `检查失败: ${err.message}`);
+        if (getAutomation().farm_care !== false) care.warn('read', '巡查异常，本轮已停止，请检查连接及服务状态');
+        else logWarn('巡田', `检查失败: ${err.message}`);
         return false;
     } finally {
         isCheckingFarm = false;
@@ -221,7 +225,7 @@ function autoHarvestLandIds(status: any): number[] {
  * 催熟施肥后只重查并收获一次，避免形成请求循环。
  * 跟随收获也会走多季补肥：这批作物进入下一季后，主循环里的补肥已经跑完了。
  */
-async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boolean = false): Promise<number> {
+async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boolean = false, active = () => true): Promise<number> {
     let latest: any;
     try {
         latest = await getAllLands();
@@ -232,7 +236,7 @@ async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boo
     }
 
     const lands = Array.isArray(latest && latest.lands) ? latest.lands : [];
-    if (lands.length === 0) return 0;
+    if (!active() || lands.length === 0) return 0;
 
     const ownGid = toNum(getUserState().gid);
     const harvestable = autoHarvestLandIds(analyzeLands(lands, false, ownGid));
@@ -254,8 +258,9 @@ async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boo
             count: harvestable.length,
             landIds: [...harvestable],
         });
+        if (!active()) return harvestable.length;
         const classified = await resolveRemovableHarvestedLands(harvestable, harvestReply);
-        await runMultiSeasonFertilizer(classified.growing, propagateErrors);
+        if (active()) await runMultiSeasonFertilizer(classified.growing, propagateErrors);
         return harvestable.length;
     } catch (e: any) {
         logWarn('收获', `施肥后立即收获失败: ${e.message}`, {
@@ -279,6 +284,10 @@ async function runFarmOperation(
     automatic?: { generation: number; pacing: any },
 ): Promise<{ hadWork: boolean; actions: string[] }> {
     const actions: string[] = [];
+    const owner = automatic ? String(getUserState().gid) : '';
+    const active = () => !automatic || (canContinueFarm(automatic.generation) && String(getUserState().gid) === owner);
+    const partial = () => ({ hadWork: actions.length > 0, actions });
+    if (!active()) return partial();
     const harvestedLandIds: number[] = [];
     const harvestReply: { land: any[] } = { land: [] };
     const pushedIds = new Set<number>();
@@ -313,9 +322,11 @@ async function runFarmOperation(
             await collectHarvest(ids, lands, false);
         }
     }
+    if (!active()) return partial();
     const landsReply = await getAllLands();
-    if (automatic && !canContinueFarm(automatic.generation)) return { hadWork: actions.length > 0, actions };
-    if (!landsReply.lands || landsReply.lands.length === 0) {
+    if (!active()) return partial();
+    if (!Array.isArray(landsReply?.lands) || landsReply.lands.length === 0) {
+        if (automatic && getAutomation().farm_care !== false) care.warn('empty', '未收到有效土地快照，未执行本轮维护');
         if (opType !== 'all') {
             log('农场', '没有土地数据');
         }
@@ -327,6 +338,8 @@ async function runFarmOperation(
 
     const state = getUserState();
     const status = analyzeLands(lands, isFirstFarmCheck, state.gid);
+    const plan = automatic && getAutomation().farm_care !== false
+        ? care.observe(String(state.gid), lands, status) : null;
     const socialEventItemIds: number[] = getCleanableFarmSocialEventItemIds(landsReply);
     const hasTargetLandId = targetLandIdInput !== null
         && targetLandIdInput !== undefined
@@ -339,6 +352,10 @@ async function runFarmOperation(
         throw new Error('指定地块仅支持单点务农');
     }
 
+    if (plan?.unsafe.size) {
+        // Bulk planting, upgrading and fertilizing may include neighbours. Wait for a coherent snapshot.
+        return { hadWork: actions.length > 0, actions };
+    }
     // 摘要
     const statusParts: string[] = [];
     if (status.harvestable.length) statusParts.push(`收:${status.harvestable.length}`);
@@ -354,7 +371,7 @@ async function runFarmOperation(
 
     const harvestFromRead = async () => {
         const candidates: number[] = opType === 'all' ? autoHarvestLandIds(status) : status.harvestable;
-        const ids = candidates.filter(id => !pushedIds.has(id));
+        const ids = candidates.filter(id => !pushedIds.has(id) && (!plan || plan.allow('收获', id)));
         if (ids.length) {
             fertilizerSnapshot = undefined;
             await collectHarvest(ids, lands, !pushedIds.size && ids.length === status.harvestable.length);
@@ -386,19 +403,29 @@ async function runFarmOperation(
             farmingLandIds = targetNeedsFarming || socialEventItemIds.length > 0 ? [targetLandId] : [];
         } else if (socialEventItemIds.length > 0 && farmingLandIds.length === 0) {
             // 青蛙属于农场级事件，但 Farming 仍需携带一块有效作物地；官方单点抓包也是该结构。
-            const fallbackLandId = status.growing[0] || status.harvestable[0] || status.dead[0] || 0;
+            const fallbackLandId = [...status.growing, ...status.harvestable, ...status.dead]
+                .find(id => !plan || !harvestedLandIds.includes(id)) || 0;
             if (fallbackLandId > 0) farmingLandIds = [fallbackLandId];
         }
 
+        if (plan && !skipOwnWeedBug) {
+            farmingLandIds = farmingLandIds.filter(id => {
+                if (harvestedLandIds.includes(id)) return false;
+                const needs = [status.needWeed, status.needBug, status.needWater, status.needInteractionCleanup];
+                return plan.allow('照料', id, needs.map(list => Number(list.includes(id))).join('') + '/' + socialEventItemIds.join(','));
+            });
+        }
+        if (!active()) return partial();
         if (!skipOwnWeedBug && farmingLandIds.length > 0) {
             fertilizerSnapshot = undefined;
             try {
                 await farming(farmingLandIds, socialEventItemIds);
                 const parts: string[] = [];
-                if (status.needWeed.length) parts.push(`草${status.needWeed.length}`);
-                if (status.needBug.length) parts.push(`虫${status.needBug.length}`);
-                if (status.needWater.length) parts.push(`水${status.needWater.length}`);
-                if (status.needInteractionCleanup.length) parts.push(`道具${status.needInteractionCleanup.length}`);
+                const sent = new Set(farmingLandIds);
+                for (const [label, ids] of [['草',status.needWeed],['虫',status.needBug],['水',status.needWater],['道具',status.needInteractionCleanup]] as const) {
+                    const count = ids.filter((id: number) => sent.has(id)).length;
+                    if (count) parts.push(label + count);
+                }
                 if (socialEventItemIds.length) parts.push(`青蛙${socialEventItemIds.length}`);
                 actions.push(hasTargetLandId
                     ? `单点务农#${targetLandId}${parts.length ? `(${parts.join('/')})` : ''}`
@@ -412,24 +439,27 @@ async function runFarmOperation(
     }
 
     // 执行收获
+    if (!active()) return partial();
     let postHarvest: any = null;
     if (!automatic && (opType === 'all' || opType === 'harvest')) await harvestFromRead();
 
     // 执行种植
     if (opType === 'all' || opType === 'plant') {
-        const allEmptyLands: number[] = [...new Set(status.empty)] as number[];
+        const allEmptyLands = [...new Set<number>(status.empty)];
         let allDeadLands: number[] = [...new Set(status.dead)] as number[];
 
         if (opType === 'all' && harvestedLandIds.length > 0) {
             // 收获后延迟再铲除枯地
             await randomDelay(1000, 1500);
+            if (!active()) return partial();
             postHarvest = await resolveRemovableHarvestedLands(harvestedLandIds, harvestReply);
             allDeadLands = [...new Set([...allDeadLands, ...postHarvest.removable])];
         }
         // 注意：如果是单纯点"一键种植"，harvestedLandIds 为空，只种当前的空地/死地
+
         if (allDeadLands.length > 0 || allEmptyLands.length > 0) {
             try {
-                if (automatic && !canContinueFarm(automatic.generation)) return { hadWork: actions.length > 0, actions };
+                if (!active()) return partial();
                 fertilizerSnapshot = undefined;
                 const plantResult = await autoPlantEmptyLands(allDeadLands, allEmptyLands, {
                     propagateErrors, knownLands: lands,
@@ -441,6 +471,9 @@ async function runFarmOperation(
                     actions.push(`种植${plantedCount}`);
                     recordOperation('plant', plantedCount);
                 }
+                if (plan && !plantedCount && !deferredCount && !automatic?.pacing.deferred) {
+                    care.warn('plant', '发现可补种地块但本轮未种植，请核对种子库存、预留地和种植策略。');
+                }
                 if (deferredCount > 0) actions.push(`预留${deferredCount}`);
             } catch (e: any) {
                 logWarn('种植', e.message);
@@ -448,6 +481,7 @@ async function runFarmOperation(
             }
         }
     }
+    if (!active()) return partial();
     if (opType === 'all' && postHarvest && Array.isArray(postHarvest.growing) && postHarvest.growing.length > 0) {
         await runMultiSeasonFertilizer(postHarvest.growing, propagateErrors);
     }
@@ -459,6 +493,7 @@ async function runFarmOperation(
         if (status.unlockable.length > 0) {
             let unlocked: number = 0;
             for (const landId of status.unlockable) {
+                if (!active() || (automatic && !isAutomationOn('land_upgrade'))) break;
                 try {
                     await unlockLand(landId, false);
                     log('解锁', `土地#${landId} 解锁成功`, {
@@ -481,6 +516,7 @@ async function runFarmOperation(
         if (status.upgradable.length > 0) {
             let upgraded: number = 0;
             for (const landId of status.upgradable) {
+                if (!active() || (automatic && !isAutomationOn('land_upgrade'))) break;
                 try {
                     const reply = await upgradeLand(landId);
                     const newLevel = reply.land ? toNum(reply.land.level) : '?';
@@ -504,7 +540,7 @@ async function runFarmOperation(
     }
 
     if (opType === 'all') {
-        if (automatic && !canContinueFarm(automatic.generation)) return { hadWork: actions.length > 0, actions };
+        if (!active()) return partial();
         const automation = getAutomation();
         const fertilizerConfig = automation.fertilizer || 'none';
         const canApplyNormal = fertilizerConfig === 'normal'
@@ -513,6 +549,7 @@ async function runFarmOperation(
         if (isAutomationOn('fertilizer_multi_season') && canApplyNormal) {
             try {
                 const latest = fertilizerSnapshot ?? (await getAllLands())?.lands;
+                if (!active() || (automatic && (!isAutomationOn('fertilizer_multi_season') || getAutomation().fertilizer !== fertilizerConfig))) return partial();
                 const latestLands = Array.isArray(latest) ? latest : [];
                 fertilizerSnapshot = latestLands;
                 let targets = getNormalFertilizerTargetsFromLands(latestLands);
@@ -552,12 +589,13 @@ async function runFarmOperation(
                 if (propagateErrors) throw e;
             }
         }
+        if (!active() || (automatic && (getAutomation().fertilizer || 'none') !== fertilizerConfig)) return partial();
         if (fertilizerConfig === 'smart' || isRipeningOnlyMode(fertilizerConfig)) {
             try {
                 const count = await runRipeningFertilizer(getAutomation(), fertilizerSnapshot, propagateErrors);
                 if (count > 0) {
                     actions.push(`催熟${count}`);
-                    await harvestMatureOwnLandsOnce(actions, propagateErrors);
+                    if (active()) await harvestMatureOwnLandsOnce(actions, propagateErrors, active);
                 }
             } catch (e: any) {
                 logWarn('施肥', `巡田时施肥失败: ${e.message}`);
@@ -565,6 +603,7 @@ async function runFarmOperation(
             }
         }
     }
+    plan?.finish();
     // 日志
     const actionStr = actions.length > 0 ? ` → ${actions.join('/')}` : '';
     if (actions.length > 0) {
@@ -641,6 +680,7 @@ function stopFarmCheckLoop(): void {
     landDeadlines.clear();
     pendingHarvest.clear();
     lastHarvestAttempt.clear();
+    care.reset();
     maturityAt = pushCheckAt = scheduledAt = Infinity;
     nextOrdinaryPushAt = 0;
     wakeQueued = false;

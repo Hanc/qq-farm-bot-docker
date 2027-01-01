@@ -902,6 +902,7 @@ const localAutomationSettings = ref({
   automation: {
     farm: false,
     farm_harvest_tiangong: true,
+    farm_care: true,
     task: false,
     sell: true,
     friend: false,
@@ -959,6 +960,7 @@ function syncLocalAutomationSettings() {
       localAutomationSettings.value.automation = {
         farm: false,
         farm_harvest_tiangong: true,
+        farm_care: true,
         task: false,
         sell: false,
         friend: false,
@@ -992,6 +994,7 @@ function syncLocalAutomationSettings() {
       const defaults = {
         farm: false,
         farm_harvest_tiangong: true,
+        farm_care: true,
         task: false,
         sell: false,
         friend: false,

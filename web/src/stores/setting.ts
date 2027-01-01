@@ -64,6 +64,7 @@ export interface AutomationConfig {
   ranch_shed_cub_priority?: number[]
   farm?: boolean
   farm_harvest_tiangong?: boolean
+  farm_care?: boolean
   farm_push?: boolean
   land_upgrade?: boolean
   friend?: boolean

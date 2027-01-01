@@ -53,6 +53,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         ...RANCH_AUTOMATION_DEFAULTS,
         farm: true,
         farm_harvest_tiangong: true,
+        farm_care: true,
         farm_push: true,
         land_upgrade: true,
         friend: true,
