@@ -79,6 +79,7 @@ const ROUTE_EXPECTED_ERROR_CODES: Record<string, readonly number[]> = {
     studyCandidates: [1054101, 1000020],
     dispatchStudy: [1054101, 1000020],
     enterFriend: [1000020],
+    trial: [1054209],
 };
 
 async function rpc(route: string, input: any = {}, writing = false): Promise<any> {

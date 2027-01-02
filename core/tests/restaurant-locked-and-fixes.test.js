@@ -189,3 +189,53 @@ test('runRestaurantAutomation 将整轮合并在单次 transport.inScene 内并�
         delete require.cache[autoPath];
     }
 });
+
+test('autoResearchRecipes 遇 code=1054209 自动递减食材数探测并持久化 requiredCount', async () => {
+    const { autoResearchRecipes } = require('../dist/services/restaurant/auto-recipes');
+    const savedTrials = {};
+    const trialLengths = [];
+    const actions = [];
+    const guard = {
+        getTrials: id => savedTrials[id],
+        saveTrials: (id, data) => { savedTrials[id] = JSON.parse(JSON.stringify(data)); },
+        isPending: () => false,
+        perform: async (_meta, fn) => { await fn(); return { ok: true }; },
+    };
+    const snapshot = {
+        recipes: [{
+            recipeId: 1901001,
+            name: '酸辣土豆丝',
+            level: 1,
+            status: 1,
+            canResearch: true,
+            isSide: false,
+            proficiency: 0,
+            ingredients: [40001, 40002, 40003, 40004, 40005, 40006, 40007, 40008, 40009, 40010],
+            trialProgress: { failCount: 0, canReveal: false, ingredientIds: [] },
+        }],
+    };
+    const operate = async (action, payload) => {
+        actions.push(action);
+        if (action === 'trial') {
+            trialLengths.push(payload.ingredientIds.length);
+            if (payload.ingredientIds.length !== 2) {
+                throw new Error('gamepb.restaurantpb.RestaurantRecipeService.TrialRecipe 错误: code=1054209 试配食材种类数错误、ID 无效或重复');
+            }
+            return {
+                trialResult: {
+                    matched: true,
+                    slots: payload.ingredientIds.map(id => ({ ingredient_id: id, match: true })),
+                    researchCost: { id: 1034, count: 100 },
+                },
+            };
+        }
+        return { ok: true };
+    };
+    const result = await autoResearchRecipes(snapshot, {}, guard, operate);
+    assert.deepEqual(trialLengths, [4, 3, 2], '应从 4 递减探测至 2 种食材成功');
+    assert.equal(savedTrials[1901001].requiredCount, 2);
+    assert.equal(savedTrials[1901001].failed.length, 0, '1054209 探测不应计入失败组合');
+    assert.ok(actions.includes('research'), '探测匹配后应继续发起研发');
+    assert.equal(result.changed, true);
+    assert.match(result.detail, /研发酸辣土豆丝/);
+});

@@ -6,27 +6,55 @@ export interface RecipeTrials {
     failed: number[][];
     matches: number[];
     known?: number[];
+    requiredCount?: number;
     lastTrialAt?: number;
 }
 
 const PER_ROUND = 2;
 const MAX_TRIALS = 3;
 const MAX_INGREDIENTS = 4;
+const INVALID_TRIAL_COUNT_CODE = 1054209;
 const validId = (id: number) => Number.isSafeInteger(id) && id > 0 && id <= 2147483647;
 const key = (ids: number[]) => [...ids].sort((a, b) => a - b).join(',');
 const idsOf = (ids: any): number[] => Array.isArray(ids) ? [...new Set<number>(ids.map(Number).filter(validId))] : [];
 
+function errorCode(cause: any): number {
+    const direct = Number(cause?.code);
+    if (Number.isSafeInteger(direct) && direct > 0) return direct;
+    const match = String(cause?.message || cause || '').match(/code=(\d+)/);
+    return match ? Number(match[1]) : 0;
+}
+
+function isInvalidTrialCountError(cause: any): boolean {
+    const msg = String(cause?.message || cause || '');
+    return errorCode(cause) === INVALID_TRIAL_COUNT_CODE || msg.includes('试配食材种类数错误');
+}
+
 // 菜谱目录是候选池，不是正确答案。只保留明确匹配项，下一轮补入没试过的食材。
-function nextTrial(recipe: any, history: RecipeTrials) {
+function nextTrial(recipe: any, history: RecipeTrials, targetCountOverride?: number) {
+    const pool = idsOf(recipe.ingredients);
     const previous = idsOf(recipe.trialProgress?.ingredientIds);
     const rejected = (ids: number[]) => history.failed.some(attempt => key(attempt) === key(ids));
     if (history.known && !rejected(history.known)) return history.known;
-    if (previous.length && previous.length <= MAX_INGREDIENTS && !rejected(previous)) return previous;
+    const targetCount = Math.min(
+        pool.length || MAX_INGREDIENTS,
+        Math.max(1, targetCountOverride ?? history.requiredCount ?? MAX_INGREDIENTS),
+    );
+    if (!targetCountOverride && previous.length && previous.length <= targetCount && !rejected(previous)) return previous;
     if (history.known || history.failed.length >= MAX_TRIALS) return [];
     const used = new Set(history.failed.flat());
-    const fresh = idsOf(recipe.ingredients).filter(id => !used.has(id));
-    const next = [...history.matches, ...fresh].slice(0, MAX_INGREDIENTS);
-    return rejected(next) ? [] : next;
+    const fresh = pool.filter(id => !used.has(id));
+    const next = [...history.matches, ...fresh].slice(0, targetCount);
+    if (next.length < targetCount) {
+        const chosen = new Set(next);
+        for (const id of pool) {
+            if (chosen.has(id)) continue;
+            next.push(id);
+            chosen.add(id);
+            if (next.length >= targetCount) break;
+        }
+    }
+    return next.length && !rejected(next) ? next : [];
 }
 
 export async function autoResearchRecipes(snapshot: any, auto: any, guard: Guard, operate: Operate) {
@@ -53,7 +81,7 @@ export async function autoResearchRecipes(snapshot: any, auto: any, guard: Guard
             details.push(`${name}：有待核对记录`);
             continue;
         }
-        let history = guard.getTrials(recipeId) ?? { failed: [], matches: [] };
+        let history: RecipeTrials = guard.getTrials(recipeId) ?? { failed: [], matches: [] };
         let ingredientIds = nextTrial(recipe, history);
         const last = idsOf(trialProgress?.ingredientIds);
         // 提示与扣费由 guard 一起落盘，旧快照或重启不会再次购买同一提示。
@@ -64,6 +92,7 @@ export async function autoResearchRecipes(snapshot: any, auto: any, guard: Guard
             }, () => operate('revealRecipe', { recipeId }));
             if (hint) {
                 history = guard.getTrials(recipeId)!;
+                if (history.known?.length) history.requiredCount = history.known.length;
                 ingredientIds = nextTrial(recipe, history);
                 details.push(`${name}：已查看配方`);
             }
@@ -72,9 +101,44 @@ export async function autoResearchRecipes(snapshot: any, auto: any, guard: Guard
             details.push(`${name}：没有新的试配组合，请核对配方或提示权限`);
             continue;
         }
+
+        let probeCount = history.requiredCount || ingredientIds.length;
+        let trialResult: any = null;
+        let countMismatch = false;
+        while (true) {
+            try {
+                ({ trialResult } = await operate('trial', { recipeId, ingredientIds }));
+                break;
+            } catch (err: any) {
+                if (isInvalidTrialCountError(err) && !history.requiredCount && probeCount > 1) {
+                    // 低/中等级菜品可能只需 2~3 种食材；遇到 1054209 自动递减数量重探，不计入失败组合。
+                    probeCount -= 1;
+                    const next = nextTrial(recipe, history, probeCount);
+                    if (!next.length) {
+                        countMismatch = true;
+                        break;
+                    }
+                    ingredientIds = next;
+                    continue;
+                }
+                if (isInvalidTrialCountError(err)) {
+                    countMismatch = true;
+                    break;
+                }
+                throw err;
+            }
+        }
+        if (countMismatch || !trialResult) {
+            details.push(`${name}：试配食材数量不匹配`);
+            continue;
+        }
+
         attempts++;
-        const { trialResult } = await operate('trial', { recipeId, ingredientIds });
         history.lastTrialAt = Date.now();
+        // 未触发 1054209 说明本次提交的食材种类数已被服务端认可。
+        if (ingredientIds.length >= 1 && ingredientIds.length <= MAX_INGREDIENTS) {
+            history.requiredCount = ingredientIds.length;
+        }
         if (!trialResult.matched) {
             const matched = new Set<number>((trialResult.slots || []).filter((slot: any) => slot.match === true)
                 .map((slot: any) => Number(slot.ingredient_id)));
