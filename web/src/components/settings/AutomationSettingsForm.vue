@@ -215,6 +215,8 @@ const ranchFeedStages = [
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_harvest_tiangong" label="自动收获天工作物" />
+            </div>
+            <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_care" label="状态自检与重复操作退避" />
             </div>
             <div class="automation-setting-item">

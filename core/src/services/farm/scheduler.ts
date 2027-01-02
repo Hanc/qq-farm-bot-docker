@@ -175,7 +175,7 @@ async function checkFarm(): Promise<boolean> {
         isFirstFarmCheck = false;
         return !!(result && result.hadWork);
     } catch (err: any) {
-        if (getAutomation().farm_care !== false) care.warn('read', '巡查异常，本轮已停止，请检查连接及服务状态');
+        if (getAutomation().farm_care !== false) care.warn('read', `巡查异常，本轮已停止：${err?.message || err}`);
         else logWarn('巡田', `检查失败: ${err.message}`);
         return false;
     } finally {
@@ -352,8 +352,8 @@ async function runFarmOperation(
         throw new Error('指定地块仅支持单点务农');
     }
 
-    if (plan?.unsafe.size) {
-        // Bulk planting, upgrading and fertilizing may include neighbours. Wait for a coherent snapshot.
+    if (plan?.corrupt) {
+        // 地块 ID 重复或无效说明整包快照异常，暂停本轮批量操作等待下一次正常快照。
         return { hadWork: actions.length > 0, actions };
     }
     // 摘要
@@ -445,8 +445,8 @@ async function runFarmOperation(
 
     // 执行种植
     if (opType === 'all' || opType === 'plant') {
-        const allEmptyLands = [...new Set<number>(status.empty)];
-        let allDeadLands: number[] = [...new Set(status.dead)] as number[];
+        const allEmptyLands = [...new Set<number>(status.empty)].filter(id => !plan?.unsafe.has(id));
+        let allDeadLands: number[] = ([...new Set(status.dead)] as number[]).filter(id => !plan?.unsafe.has(id));
 
         if (opType === 'all' && harvestedLandIds.length > 0) {
             // 收获后延迟再铲除枯地
@@ -494,6 +494,7 @@ async function runFarmOperation(
             let unlocked: number = 0;
             for (const landId of status.unlockable) {
                 if (!active() || (automatic && !isAutomationOn('land_upgrade'))) break;
+                if (plan?.unsafe.has(landId)) continue;
                 try {
                     await unlockLand(landId, false);
                     log('解锁', `土地#${landId} 解锁成功`, {
@@ -517,6 +518,7 @@ async function runFarmOperation(
             let upgraded: number = 0;
             for (const landId of status.upgradable) {
                 if (!active() || (automatic && !isAutomationOn('land_upgrade'))) break;
+                if (plan?.unsafe.has(landId)) continue;
                 try {
                     const reply = await upgradeLand(landId);
                     const newLevel = reply.land ? toNum(reply.land.level) : '?';

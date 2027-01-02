@@ -22,9 +22,13 @@ export class FarmCare {
         if (owner !== this.owner) { this.reset(); this.owner = owner; }
         const byId = new Map<number, any>();
         const unsafe = new Set<number>();
+        let corrupt = false;
         for (const land of lands) {
             const id = Number(land.id);
-            if (!Number.isSafeInteger(id) || id <= 0 || byId.has(id)) unsafe.add(id);
+            if (!Number.isSafeInteger(id) || id <= 0 || byId.has(id)) {
+                corrupt = true;
+                unsafe.add(id);
+            }
             byId.set(id, land);
         }
         // Missing phase data can mean a partial snapshot, not an empty field.
@@ -53,7 +57,7 @@ export class FarmCare {
             const care = new Set([...status.needWater,...status.needBug,...status.needWeed,...status.needInteractionCleanup]);
             this.notify(`日常自检：成熟 ${status.harvestable.length}，待照料 ${care.size}，枯地 ${status.dead.length}，空地 ${status.empty.length}，待确认 ${unsafe.size}。`, false);
         }
-        return {allow, unsafe, finish: () => {
+        return {allow, unsafe, corrupt, finish: () => {
             for (const key of this.attempts.keys()) if (!active.has(key)) this.attempts.delete(key);
         }};
     }
